@@ -40,10 +40,15 @@ function numberField(row, name, index, { fallback = 0, integer = false, min = 0 
 function stringField(row, name, index, fallback) {
   const value = row[name];
   if (value === undefined) return fallback;
-  if (typeof value !== "string" || !value.trim()) {
-    throw new Error(`Observation ${index + 1} field ${name} must be a non-empty string`);
+  if (
+    typeof value !== "string" ||
+    !value.trim() ||
+    value.length > 128 ||
+    /[\u0000-\u001f\u007f]/.test(value)
+  ) {
+    throw new Error(`Observation ${index + 1} field ${name} must be a single-line identifier (1-128 characters)`);
   }
-  return value;
+  return value.trim();
 }
 
 /**

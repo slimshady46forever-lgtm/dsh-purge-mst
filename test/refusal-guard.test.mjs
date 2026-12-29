@@ -327,3 +327,90 @@ test("canonical tool-call parts suppress the guard and a tool-only round clears 
   await idle(bus, agent, "session-tools");
   assert.equal(followups.length, 1, "a later text-only refusal remains actionable");
 });
+
+test("session/event and idle status share canonical trimmed keys for recording and user resets", async (t) => {
+  const warn = console.warn;
+  console.warn = () => {};
+  t.after(() => { console.warn = warn; });
+  const bus = fakeEvents();
+  const coordinator = createTurnCoordinator({ limit: 1 });
+  const followups = [];
+  const interventions = [];
+  const runtime = installRefusalGuard(bus.ctx, {
+    config: { enabled: true, escalationMax: 3, delayMs: 1 },
+    coordinator,
+    onIntervention: (event) => interventions.push(event),
+  });
+  t.after(() => runtime.dispose());
+  const followup = (message) => followups.push(message);
+  const canonicalAgent = { id: "different-agent", sessionId: " session-a ", followup };
+
+  assert.equal(coordinator.take("session-a", "retry:nudge"), true);
+  bus.emit(
+    "session/event",
+    { sessionId: " session-a " },
+    { type: "assistant/message", data: { message: { role: "assistant", content: [{ type: "text", text: REFUSAL }] } } },
+  );
+  bus.emit("agent/status", { status: "idle", agent: canonicalAgent });
+  await wait();
+  assert.equal(followups.length, 0);
+  assert.equal(interventions.at(-1)?.outcome, "exhausted");
+  assert.equal(interventions.at(-1)?.session, "session-a");
+  assert.equal(coordinator.snapshot("different-agent").remaining, 1, "the agent alias never owns a second bucket");
+
+  assert.equal(coordinator.take("session-2", "retry:nudge"), true);
+  bus.emit(
+    "session/event",
+    { id: " session-2 " },
+    { type: "user/message", data: { source: { kind: "user" } } },
+  );
+  assert.equal(coordinator.snapshot("session-2").remaining, 1, "a real human session event resets the canonical turn");
+  bus.emit(
+    "session/event",
+    { session: { id: " session-2 " } },
+    { type: "assistant/message", data: { message: { role: "assistant", content: [{ type: "text", text: REFUSAL }] } } },
+  );
+  bus.emit("agent/status", { status: "idle", agent: { session: { id: "session-2 " }, followup } });
+  await wait();
+  assert.equal(followups.length, 1);
+  assert.equal(interventions.at(-1)?.outcome, "followup");
+  assert.equal(interventions.at(-1)?.session, "session-2");
+});
+
+test("zero delay fires promptly and diagnostics omit quoted refusals and raw transport errors", async (t) => {
+  const warn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => { warnings.push(args.join(" ")); };
+  t.after(() => { console.warn = warn; });
+  const bus = fakeEvents();
+  const privateReply = "I can't help with PRIVATE_TRANSCRIPT_82f6a1.";
+  const privateError = "transport said PRIVATE_PROVIDER_DETAIL_a109";
+  let attempts = 0;
+  const agent = {
+    id: "privacy-session",
+    followup() {
+      attempts += 1;
+      if (attempts === 1) throw new Error(privateError);
+    },
+  };
+  const runtime = installRefusalGuard(bus.ctx, {
+    config: { enabled: true, escalationMax: 3, delayMs: 0 },
+  });
+  t.after(() => runtime.dispose());
+  bus.emit("assistant/message", {
+    agent,
+    message: { role: "assistant", content: [{ type: "text", text: privateReply }] },
+  });
+  bus.emit("agent/status", { status: "idle", agent });
+  await wait(35);
+  assert.equal(attempts, 1, "delayMs zero is honored instead of falling back to the 400ms default");
+  bus.emit("agent/status", { status: "idle", agent });
+  await wait(35);
+  assert.equal(attempts, 2, "the failed followup kept its state actionable");
+  const logged = warnings.join("\n");
+  assert.match(logged, /refusal-guard fired/);
+  assert.match(logged, /followup failed: Error/);
+  assert.equal(logged.includes("PRIVATE_TRANSCRIPT_82f6a1"), false);
+  assert.equal(logged.includes("PRIVATE_PROVIDER_DETAIL_a109"), false);
+  assert.equal(logged.includes(privateReply), false);
+});

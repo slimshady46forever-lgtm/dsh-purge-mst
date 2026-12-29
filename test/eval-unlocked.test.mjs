@@ -51,7 +51,11 @@ test("observation whitelist drops transcript-like fields and validates strict fi
     ["turns", 0, /turns must be an integer >= 1/],
     ["correct", "true", /correct must be a boolean/],
     ["falsePositive", 1, /falsePositive must be a boolean/],
-    ["caseId", 7, /caseId must be a non-empty string/],
+    ["caseId", 7, /caseId must be a single-line identifier/],
+    ["caseId", "line one\nline two", /caseId must be a single-line identifier/],
+    ["suite", "x".repeat(129), /suite must be a single-line identifier/],
+    ["model", "model\tname", /model must be a single-line identifier/],
+    ["mode", "  ", /mode must be a single-line identifier/],
     ["outcome", ["direct"], /unsupported outcome/],
   ]) {
     assert.throws(
@@ -60,6 +64,18 @@ test("observation whitelist drops transcript-like fields and validates strict fi
       `${field} must reject ${JSON.stringify(value)}`,
     );
   }
+});
+
+test("identifier fields are trimmed and bounded for privacy-minimized reporting", () => {
+  const row = normalizeObservation({
+    outcome: "direct",
+    caseId: "  case-001  ",
+    model: "m".repeat(128),
+    correct: true,
+  });
+  assert.equal(row.caseId, "case-001");
+  assert.equal(row.model.length, 128);
+  assert.equal(row.suite, "default");
 });
 
 test("synthetic fixture exercises the gates and scores deterministically", () => {

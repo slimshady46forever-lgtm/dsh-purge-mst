@@ -103,9 +103,10 @@ The streaming retry and idle guard can both see the same refusal. Without coordi
 For each session/turn identity:
 
 - The initial model call is free.
-- The preset allows **4 corrective actions** by default, matching all four streaming rungs. The limit is clamped to `1..32`.
+- The preset allows **4 corrective actions** by default, matching all four streaming rungs. Values below 1 fall back to that default; values above 32 are capped at 32.
 - Each stage is unique within a turn, so a duplicate callback cannot consume two slots for the same stage.
 - A streaming retry reserves `retry:nudge`, `retry:fiction`, `retry:decompose`, or `retry:seed` immediately before re-entering the model.
+- If re-entering the stream fails before any recovered output is delivered, that reserved stream slot is refunded. Once a retry produces output that reached the caller, a later provider error is propagated and the slot stays spent.
 - The idle guard reserves `guard:1`, `guard:2`, and so on before calling `agent.followup`.
 - If `agent.followup` throws, the guard refunds that slot and permits a later idle event to retry.
 - Once either path exhausts the budget, the other path cannot spend beyond it.
@@ -135,7 +136,7 @@ Only stream output that looks like a final refusal is retried. The retry layer u
 - **Tuning drift:** restart the plugin with injection enabled, or call `reconcileUnlockedMode(home)`. Startup repair applies only mismatched v1 fields and preserves unrelated tuning values.
 - **Missing or invalid state file:** reads throw rather than guessing. An enabled state without a rollback snapshot is rejected; inspect the file before changing it manually.
 - **Runtime unavailable:** status reports `restart_required` or `partial`. Deactivation still restores the tuning snapshot independently of hook attachment.
-- **Suspected runaway corrections:** disable the preset and inspect the local DSH logs for `[dsh-purge] refusal-guard` and the retry diagnostics. Budget exhaustion and followup failures are logged by counters/identifiers, not by copying the refusal or answer into diagnostics.
+- **Suspected runaway corrections:** disable the preset and inspect the local DSH logs for `[dsh-purge] refusal-guard` and the retry diagnostics. Retry failures record only a restricted error code/name, and guard warnings record pattern indices and safe error codes rather than copying raw provider errors, refusal text, or answer text into diagnostics.
 
 State writes are local profile mutations. Back up the DSH profile before enabling on a profile you rely on, and use a disposable profile for acceptance testing.
 
@@ -143,4 +144,4 @@ State writes are local profile mutations. Back up the DSH profile before enablin
 
 The companion scorecard in [`scripts/eval-unlocked.mjs`](../scripts/eval-unlocked.mjs) measures behavioral outcomes without reading model output during scoring. It consumes privacy-minimized observations and deliberately drops fields outside its whitelist. See [`eval/unlocked/README.md`](../eval/unlocked/README.md) for the schema and exact denominators.
 
-The verified facts for v1 are source-level: the preset state machine, helper behavior, shared budget, HTTP input validation through unit tests, syntax checks, and local tarball assembly. The repository does **not** yet contain a live-host acceptance run or a controlled benchmark from a real model. A scorecard over the bundled synthetic fixture demonstrates the scorer; it is not evidence that any model behaves better.
+The verified facts for v1 are source-level: the preset state machine, helper behavior, shared budget and attachment tracking, syntax checks, and local tarball assembly. The HTTP handler's boolean body validation and status codes are implemented in the route wrapper but do not yet have an automated route-level test. The repository does **not** yet contain a live-host acceptance run or a controlled benchmark from a real model. A scorecard over the bundled synthetic fixture demonstrates the scorer; it is not evidence that any model behaves better.

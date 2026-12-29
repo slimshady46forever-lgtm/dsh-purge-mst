@@ -41,6 +41,10 @@ No public release has been published.
 - Stale refusal after tool use: a tool-bearing round is recognized as handled even when the provider reports tools through stream deltas rather than message parts.
 - Incomplete streams presented as success: a tail error after recovery output no longer ends the stream cleanly without an error.
 - Measurement drift: scorecard inputs can no longer turn malformed values such as a numeric string or `null` into valid-looking zeros.
+- Budget identity drift: session IDs are trimmed consistently, `session/event` uses the canonical resolver, and host hook attachment flags are cleared on failed setup or disposal.
+- Retry accounting and detection: an unavailable retry stream or pre-delivery failure refunds its unused slot, and a refusal phrase straddling the normal 400-character probe boundary is held briefly for detection.
+- Diagnostic privacy: raw provider error messages and matched reply snippets are no longer written to retry audits or guard warnings; identifier fields in observations reject control characters and oversized values.
+- Guard housekeeping: zero delay is honored, guard state evicts least-recently-used sessions, and malformed rollback snapshots are rejected.
 
 ### Preserved from the custom packaged line
 

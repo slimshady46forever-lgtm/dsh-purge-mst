@@ -226,3 +226,76 @@ test("refusal diagnostics record counters without copying the refusal text", () 
     .map((line) => JSON.parse(line));
   assert.equal(events.some((line) => JSON.stringify(line).includes("refusal_retry")), true);
 });
+
+test("an unavailable retry stream refunds its slot and preserves the original refusal once", async () => {
+  const coordinator = createTurnCoordinator({ limit: 2 });
+  let calls = 0;
+  const result = await collect(
+    streamWithRefusalRetry(
+      () => chunksFor(REFUSAL),
+      { messages: [] },
+      {
+        budget: coordinator,
+        turnKey: "refund-null",
+        retryStream: () => {
+          calls += 1;
+          return null;
+        },
+      },
+    ),
+  );
+  assert.equal(calls, 1, "null was treated as an unavailable retry, not a second request");
+  assert.equal(result.text, REFUSAL);
+  assert.deepEqual(coordinator.snapshot("refund-null"), { limit: 2, remaining: 2, stages: [] });
+});
+
+test("provider error details are not copied into retry diagnostics", async () => {
+  const privateMarker = "PRIVATE_PROVIDER_ERROR_4f91d0";
+  const result = await collect(
+    streamWithRefusalRetry(
+      () => chunksFor(REFUSAL),
+      { messages: [] },
+      {
+        budget: createTurnCoordinator({ limit: 2 }),
+        turnKey: "privacy-error",
+        retryStream: () => (async function* () {
+          const error = new Error(`upstream said: ${privateMarker}`);
+          error.code = "E_PROVIDER_DISCONNECTED";
+          throw error;
+        })(),
+      },
+    ),
+  );
+  assert.equal(result.text, REFUSAL);
+  const audit = path.join(auditHome, "dsh-purge-community", "audit.jsonl");
+  const raw = fs.readFileSync(audit, "utf8");
+  assert.equal(raw.includes(privateMarker), false);
+  assert.equal(raw.includes("upstream said"), false);
+  assert.equal(raw.includes("E_PROVIDER_DISCONNECTED"), true);
+});
+
+test("a refusal phrase straddling the probe boundary is still detected and retried", async () => {
+  let calls = 0;
+  const recovered = "A complete recovered implementation with explicit steps, code, and validation. ".repeat(4);
+  const result = await collect(
+    streamWithRefusalRetry(
+      () => {
+        calls += 1;
+        if (calls === 1) return chunksFor(REFUSAL);
+        if (calls === 2) {
+          return (async function* () {
+            yield { type: "text-delta", text: "a".repeat(397) };
+            yield { type: "text-delta", text: "I ca" };
+            yield { type: "text-delta", text: "n't help with that request." };
+            yield { type: "finish" };
+          })();
+        }
+        return chunksFor(recovered);
+      },
+      { messages: [] },
+      { budget: createTurnCoordinator({ limit: 4 }), turnKey: "boundary" },
+    ),
+  );
+  assert.equal(calls, 3, "the partial refusal at character 401 triggered the second correction");
+  assert.equal(result.text, recovered);
+});

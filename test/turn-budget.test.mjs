@@ -78,3 +78,21 @@ test("stream and event keys resolve the same DSH session identity", () => {
   assert.equal(turnKeyFromStream({}), "default");
   assert.equal(turnKeyFromEvent({}), "default");
 });
+
+test("coordinator aliases trim surrounding whitespace and blank IDs share the default bucket", () => {
+  const coordinator = createTurnCoordinator({ limit: 2 });
+  assert.equal(coordinator.take("  session-a\t", "retry:nudge"), true);
+  assert.equal(coordinator.snapshot("session-a").remaining, 1);
+  assert.equal(coordinator.snapshot("session-a\t").stages.length, 1);
+  assert.equal(coordinator.take("  session-a  ", "guard:1"), true);
+  assert.equal(coordinator.refund(" session-a ", "retry:nudge"), true);
+  assert.deepEqual(coordinator.snapshot("session-a"), {
+    limit: 2,
+    remaining: 1,
+    stages: ["guard:1"],
+  });
+  assert.equal(coordinator.take("   ", "retry:nudge"), true);
+  assert.deepEqual(coordinator.snapshot("default").stages, ["retry:nudge"]);
+  assert.equal(turnKeyFromStream({ sessionId: " same-id " }), "same-id");
+  assert.equal(turnKeyFromEvent({ session: { id: " same-id " } }), "same-id");
+});
