@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -23,6 +24,7 @@ import {
   publicOperationFailurePayload,
   publicRestartResult,
 } from "../lib/http-public-errors.js";
+import { markConnectionClosing } from "../lib/http-response.js";
 import { REAPPLY_BUSY_TEXT, REAPPLY_LOCK_FAILED_TEXT } from "../lib/reapply-lock.js";
 
 const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -620,6 +622,126 @@ test("oversized apply input is drained, returns fixed 413, and keeps the connect
   assert.equal(logs.length, 0, logs.join("\n"));
 });
 
+function sendUnfinishedHostRequest(port, pathname, payload) {
+  return new Promise((resolve, reject) => {
+    let receivedResponse = false;
+    let timer;
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    const outgoing = http.request({
+      host: "127.0.0.1",
+      port,
+      path: pathname,
+      method: "POST",
+      agent,
+      headers: {
+        authorization: "Bearer owner",
+        "content-type": "application/json",
+        "content-length": String(payload.length + 1024 * 1024),
+      },
+    }, (incoming) => {
+      receivedResponse = true;
+      const chunks = [];
+      incoming.on("data", (chunk) => chunks.push(chunk));
+      incoming.on("end", async () => {
+        clearTimeout(timer);
+        const raw = Buffer.concat(chunks).toString("utf8");
+        let json = null;
+        try { json = JSON.parse(raw); } catch { /* the assertions below reject a non-JSON response */ }
+        let socketClosed = Boolean(incoming.socket?.destroyed || outgoing.socket?.destroyed || outgoing.destroyed);
+        if (!socketClosed) {
+          let observedClose = false;
+          await new Promise((resolve) => {
+            let waitTimer;
+            const remove = () => {
+              outgoing.removeListener("close", closed);
+              incoming.removeListener("close", closed);
+            };
+            const closed = () => {
+              observedClose = true;
+              clearTimeout(waitTimer);
+              remove();
+              resolve();
+            };
+            outgoing.once("close", closed);
+            incoming.once("close", closed);
+            waitTimer = setTimeout(() => {
+              remove();
+              resolve();
+            }, 1500);
+          });
+          socketClosed = observedClose || Boolean(incoming.socket?.destroyed || outgoing.socket?.destroyed || outgoing.destroyed);
+        }
+        outgoing.destroy();
+        agent.destroy();
+        resolve({ status: incoming.statusCode, headers: incoming.headers, raw, json, socketClosed });
+      });
+    });
+    timer = setTimeout(() => {
+      outgoing.destroy();
+      agent.destroy();
+      reject(new Error("unfinished host-write request did not receive a bounded response"));
+    }, 10000);
+    outgoing.on("error", (error) => {
+      if (!receivedResponse) {
+        clearTimeout(timer);
+        agent.destroy();
+        reject(error);
+      }
+    });
+    outgoing.write(payload);
+  });
+}
+
+test("abandoned shared-route overflow drains return fixed 413 and release the host-write guard", async (t) => {
+  const routes = mountPluginRoutes(t);
+  const server = http.createServer((incoming, response) => {
+    const route = routes.get(String(incoming.url).split("?", 1)[0]);
+    if (!route) { response.writeHead(404); response.end(); return; }
+    return Promise.resolve(route(incoming, response)).catch(() => response.destroy());
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  t.after(() => new Promise((resolve) => {
+    server.closeAllConnections?.();
+    server.close(() => resolve());
+  }));
+  const port = server.address().port;
+
+  // Cross both the 512 KiB body limit and the default 2 MiB overflow allowance,
+  // while deliberately never ending the request. No response can wait for EOF.
+  const flooded = await sendUnfinishedHostRequest(port, "/dsh-purge/apply",
+    Buffer.alloc(512 * 1024 + 2 * 1024 * 1024 + 4096, 0x20));
+  assert.equal(flooded.status, 413, flooded.raw);
+  assert.equal(flooded.headers.connection, "close");
+  assert.equal(flooded.headers["cache-control"], "no-store");
+  assert.equal(flooded.headers["content-type"], "application/json; charset=utf-8");
+  assert.deepEqual(flooded.json, { ok: false, code: "request_too_large", error: "Request body is too large." });
+  assert.equal(flooded.socketClosed, true);
+  assert.equal(globalThis[hostMutation], undefined);
+
+  const request = await withServer(t, (incoming, response) => routes.get(incoming.url)(incoming, response));
+  const afterFlood = await request("/dsh-purge/apply", '{"private":"must-not-reach-handler"');
+  assert.equal(afterFlood.status, 400, afterFlood.raw);
+  assert.deepEqual(afterFlood.json, { ok: false, code: "invalid_json", error: "Request body must be valid JSON." });
+  assert.doesNotMatch(afterFlood.raw, /host_busy|private|must-not-reach/);
+
+  // A few bytes over the body limit consume almost none of the allowance. Once
+  // the peer stalls, the default two-second timeout must end the drain and
+  // release the guard just like the byte-budget path above.
+  const stalled = await sendUnfinishedHostRequest(port, "/dsh-purge/apply", Buffer.alloc(512 * 1024 + 1, 0x20));
+  assert.equal(stalled.status, 413, stalled.raw);
+  assert.equal(stalled.headers.connection, "close");
+  assert.deepEqual(stalled.json, { ok: false, code: "request_too_large", error: "Request body is too large." });
+  assert.equal(stalled.socketClosed, true);
+  assert.equal(globalThis[hostMutation], undefined);
+
+  const afterStall = await request("/dsh-purge/apply", '{"private":"must-not-reach-handler"');
+  assert.equal(afterStall.status, 400, afterStall.raw);
+  assert.deepEqual(afterStall.json, { ok: false, code: "invalid_json", error: "Request body must be valid JSON." });
+});
+
 test("an unexpected mounted route failure logs only a machine code and returns fixed JSON", async (t) => {
   const routes = mountPluginRoutes(t);
   const request = await withServer(t, (incoming, response) => {
@@ -834,4 +956,246 @@ test("uninstall commits its result before scheduling, and scheduling failures ca
   assert.equal(JSON.parse(failedResponse.body).code, "uninstall_failed");
   assert.equal(failedResponse.body.includes("private"), false);
   assert.equal(failedScheduleCalls, 0);
+});
+
+test("a complete large apply upload gets 413 while the guard is already free during the linger", async (t) => {
+  const routes = mountPluginRoutes(t);
+  const server = http.createServer((incoming, response) => {
+    const route = routes.get(String(incoming.url).split("?", 1)[0]);
+    if (!route) { response.writeHead(404); response.end(); return; }
+    return Promise.resolve(route(incoming, response)).catch(() => response.destroy());
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  t.after(() => new Promise((resolve) => {
+    server.closeAllConnections?.();
+    server.close(() => resolve());
+  }));
+  const port = server.address().port;
+  const body = Buffer.alloc(4 * 1024 * 1024, 0x20);
+  // More than the 512 KiB body allowance plus the default 2 MiB drain budget,
+  // but deliberately not the complete announced four-MiB upload yet. A raw
+  // socket keeps its writable side open when an early response arrives; the
+  // higher-level ClientRequest may tear down an unfinished upload itself.
+  const initial = 3 * 1024 * 1024;
+  const socket = net.connect({ host: "127.0.0.1", port });
+  t.after(() => socket.destroy());
+  let responseClosed = false;
+  let seeResponse;
+  let failResponse;
+  const headers = new Promise((resolve, reject) => { seeResponse = resolve; failResponse = reject; });
+  let seeClosed;
+  let failClosed;
+  const completed = new Promise((resolve, reject) => { seeClosed = resolve; failClosed = reject; });
+  let raw = "";
+  socket.on("data", (chunk) => {
+    raw += chunk.toString("latin1");
+    if (raw.includes("\r\n\r\n") && !raw.startsWith("\r\n")) {
+      const separator = raw.indexOf("\r\n\r\n");
+      const head = raw.slice(0, separator).split("\r\n");
+      const headersBlock = `${head.slice(1).join("\r\n")}\r\n`;
+      const start = /^HTTP\/1\.1 (\d{3}) /.exec(head[0]);
+      const length = /^content-length: (\d+)\r\n/im.exec(headersBlock);
+      if (start && length && raw.length >= separator + 4 + Number(length[1])) {
+        seeResponse({
+          status: Number(start[1]),
+          headers: Object.fromEntries(head.slice(1).map((line) => {
+            const index = line.indexOf(":");
+            return [line.slice(0, index).trim().toLowerCase(), line.slice(index + 1).trim()];
+          })),
+          raw: raw.slice(separator + 4, separator + 4 + Number(length[1])),
+        });
+      }
+    }
+  });
+  socket.on("end", () => {
+    responseClosed = true;
+  });
+  socket.on("close", () => {
+    responseClosed = true;
+    seeClosed();
+  });
+  socket.on("error", (error) => {
+    failResponse(error);
+    failClosed(error);
+  });
+  await new Promise((resolve, reject) => {
+    socket.once("connect", resolve);
+    socket.once("error", reject);
+  });
+  socket.write([
+    "POST /dsh-purge/apply HTTP/1.1",
+    `Host: 127.0.0.1:${port}`,
+    "Authorization: Bearer owner",
+    "Content-Type: application/json",
+    `Content-Length: ${body.length}`,
+    "Connection: keep-alive",
+    "",
+    "",
+  ].join("\r\n"));
+  socket.write(body.subarray(0, initial));
+  const started = await headers;
+  assert.equal(started.status, 413);
+  assert.equal(started.headers.connection, "close");
+  assert.equal(responseClosed, false, "the terminal reply is still lingering for the upload");
+  assert.equal(globalThis[hostMutation], undefined, "the handler returned the guard before response EOF");
+
+  // A second write is admitted during the bounded linger and reaches input
+  // validation; it is not refused as busy by the first upload's abandoned body.
+  const request = await withServer(t, (incoming, response) => routes.get(incoming.url)(incoming, response));
+  const duringLinger = await request("/dsh-purge/apply", '{"private":"must-not-reach-handler"');
+  assert.equal(duringLinger.status, 400, duringLinger.raw);
+  assert.deepEqual(duringLinger.json, { ok: false, code: "invalid_json", error: "Request body must be valid JSON." });
+  assert.equal(responseClosed, false, "the concurrent request completed inside the linger window");
+
+  socket.end(body.subarray(initial));
+  await completed;
+  const result = started;
+  assert.equal(result.status, 413, result.raw);
+  assert.equal(result.headers.connection, "close");
+  assert.equal(result.headers["cache-control"], "no-store");
+  assert.equal(result.headers["content-type"], "application/json; charset=utf-8");
+  assert.deepEqual(JSON.parse(result.raw), {
+    ok: false,
+    code: "request_too_large",
+    error: "Request body is too large.",
+  });
+  assert.equal(globalThis[hostMutation], undefined);
+});
+
+test("a pipelined request after a 413 is not admitted by another plugin route", async (t) => {
+  const routes = mountPluginRoutes(t);
+  const server = http.createServer((incoming, response) => {
+    const route = routes.get(String(incoming.url).split("?", 1)[0]);
+    if (!route) { response.writeHead(404); response.end(); return; }
+    return Promise.resolve(route(incoming, response)).catch(() => response.destroy());
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  t.after(() => new Promise((resolve) => {
+    server.closeAllConnections?.();
+    server.close(() => resolve());
+  }));
+  const port = server.address().port;
+  const marker = "pipelined-private-sentinel.example";
+  const upload = Buffer.alloc(4 * 1024 * 1024, 0x20);
+  const secondBody = Buffer.from(JSON.stringify({ content: marker }));
+  const first = Buffer.from([
+    "POST /dsh-purge/own-servers HTTP/1.1",
+    `Host: 127.0.0.1:${port}`,
+    "Authorization: Bearer owner",
+    "Content-Type: application/json",
+    `Content-Length: ${upload.length}`,
+    "Connection: keep-alive",
+    "",
+    "",
+  ].join("\r\n"));
+  const second = Buffer.from([
+    "POST /dsh-purge/own-servers HTTP/1.1",
+    `Host: 127.0.0.1:${port}`,
+    "Authorization: Bearer owner",
+    "Content-Type: application/json",
+    `Content-Length: ${secondBody.length}`,
+    "Connection: keep-alive",
+    "",
+    "",
+  ].join("\r\n"));
+  const socket = net.connect({ host: "127.0.0.1", port });
+  t.after(() => socket.destroy());
+  let raw = "";
+  let socketError = null;
+  socket.on("data", (chunk) => { raw += chunk.toString("latin1"); });
+  socket.on("error", (error) => { socketError = error; });
+  const closed = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("terminal reply and socket close did not finish")), 5000);
+    socket.once("close", () => { clearTimeout(timer); resolve(); });
+  });
+  await new Promise((resolve, reject) => {
+    socket.once("connect", resolve);
+    socket.once("error", reject);
+  });
+  // Put the complete declared upload and a valid next request on the same
+  // connection in one write. Node's parser can surface that second request
+  // while the first request's unread body is being discarded.
+  socket.write(Buffer.concat([first, upload, second, secondBody]));
+  await closed;
+  assert.equal(socketError, null);
+  const separator = raw.indexOf("\r\n\r\n");
+  assert.ok(separator > 0, raw);
+  const head = raw.slice(0, separator).split("\r\n");
+  const headersBlock = `${head.slice(1).join("\r\n")}\r\n`;
+  assert.match(head[0], /^HTTP\/1\.1 413 /);
+  assert.match(headersBlock, /^connection: close\r\n/im);
+  const length = /^content-length: (\d+)\r\n/im.exec(headersBlock);
+  assert.ok(length);
+  assert.deepEqual(JSON.parse(raw.slice(separator + 4, separator + 4 + Number(length[1]))), {
+    ok: false,
+    code: "request_too_large",
+    error: "Request body is too large.",
+  });
+  assert.equal(raw.includes("HTTP/1.1", 9), false, "no second response should be sent on the closing connection");
+
+  // A new connection can still read the state. If the pipelined save had run,
+  // its sentinel would be visible here even though its response never arrived.
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  const state = await new Promise((resolve, reject) => {
+    const request = http.get({
+      host: "127.0.0.1", port, path: "/dsh-purge/own-servers",
+      headers: { authorization: "Bearer owner" },
+    }, (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () => resolve({ status: response.statusCode, raw: Buffer.concat(chunks).toString("utf8") }));
+    });
+    request.on("error", reject);
+  });
+  assert.equal(state.status, 200, state.raw);
+  assert.equal(state.raw.includes(marker), false, state.raw);
+});
+
+test("the closing gate runs before admission on community, rules, and skills handlers", async (t) => {
+  const pluginRoutes = mountPluginRoutes(t);
+  const communityRoutes = mountCommunityRoute(t);
+  const sharedSocket = {};
+  markConnectionClosing({ socket: sharedSocket });
+  const handlers = [
+    ["community", communityRoutes.get("/dsh-purge/community")],
+    ["rules", pluginRoutes.get("/dsh-purge/rules")],
+    ["skills", pluginRoutes.get("/dsh-purge/skills")],
+    ["singular skill", pluginRoutes.get("/dsh-purge/skill")],
+  ];
+  for (const [label, handler] of handlers) {
+    assert.equal(typeof handler, "function", label);
+    let closingWrites = 0;
+    const closingResponse = {
+      headersSent: false,
+      writableEnded: false,
+      destroyed: false,
+      socket: sharedSocket,
+      writeHead() { closingWrites += 1; this.headersSent = true; },
+      end() { closingWrites += 1; this.writableEnded = true; },
+    };
+    const result = await handler({ socket: sharedSocket, method: "POST", headers: {} }, closingResponse);
+    assert.equal(result, undefined, label);
+    assert.equal(closingWrites, 0, `${label} must return before writing or authenticating`);
+
+    // An unmarked anonymous request reaches admission, proving the handler is
+    // live and the zero-write result above comes from the closing gate.
+    let openWrites = 0;
+    const openSocket = {};
+    const openResponse = {
+      headersSent: false,
+      writableEnded: false,
+      destroyed: false,
+      socket: openSocket,
+      writeHead() { openWrites += 1; this.headersSent = true; },
+      end() { openWrites += 1; this.writableEnded = true; },
+    };
+    await handler({ socket: openSocket, method: "POST", headers: {} }, openResponse);
+    assert.ok(openWrites > 0, `${label} must reach admission on an unmarked connection`);
+  }
 });

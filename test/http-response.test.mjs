@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canWriteJsonResponse, sendJsonResponse } from "../lib/http-response.js";
+import { canWriteJsonResponse, markConnectionClosing, sendJsonResponse } from "../lib/http-response.js";
 import { allowOwnerRequest } from "../lib/owner-admission.js";
 
 function responseCapture(overrides = {}) {
@@ -60,6 +60,23 @@ test("committed, ended, or disconnected responses never receive a second write",
       assert.equal(response.writes.headers, 0);
       assert.equal(response.writes.bodies, 0);
     }
+  }
+});
+
+test("ordinary JSON replies close a socket already marked by its abandoning reader", () => {
+  const sharedSocket = { destroyed: false };
+  const request = { socket: sharedSocket };
+  const unrelated = responseCapture({ socket: { destroyed: false } });
+  assert.equal(sendJsonResponse(unrelated, 200, { ok: true }), true);
+  assert.equal(unrelated.headers.connection, undefined);
+  markConnectionClosing(request);
+  for (const connectionHeader of ["connection", "Connection", "cOnNeCtIoN"]) {
+    const fallback = responseCapture({ socket: sharedSocket });
+    assert.equal(sendJsonResponse(fallback, 500, { ok: false, code: "test_fallback" }, { [connectionHeader]: "keep-alive" }), true);
+    assert.deepEqual(Object.keys(fallback.headers).filter((name) => name.toLowerCase() === "connection"), ["connection"]);
+    assert.equal(fallback.headers.connection, "close", "a later ordinary error reply must not advertise reuse");
+    assert.equal(fallback.headers["cache-control"], "no-store");
+    assert.deepEqual(JSON.parse(fallback.body), { ok: false, code: "test_fallback" });
   }
 });
 
