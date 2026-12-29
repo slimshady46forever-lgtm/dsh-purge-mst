@@ -2,6 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
+import { mkdtempSync, writeFileSync, symlinkSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { apply, createRedteamApiHandler } from "../lib/redteam/ui.js";
 import { markConnectionClosing, isConnectionClosing } from "../lib/http-response.js";
@@ -420,6 +424,78 @@ test("a missing skill keeps its normal business error without a read-failure war
     });
   } finally {
     console.warn = originalWarn;
+  }
+  assert.deepEqual(warnings, []);
+});
+
+test("red-team skill reads reject traversal and linked entries while keeping bundled skills usable", async (t) => {
+  const pluginDir = fileURLToPath(new URL("../skills/redteam", import.meta.url));
+  const outsideDir = mkdtempSync(join(tmpdir(), "dshp-round19-skills-"));
+  const tag = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const marker = `ROUND19_PRIVATE_SKILL_${tag}`;
+  const privateFile = join(outsideDir, `private-${tag}.md`);
+  const externalLink = `round19-external-${tag}.md`;
+  const internalLink = `round19-internal-${tag}.md`;
+  const warnings = [];
+  const originalWarn = console.warn;
+  const links = [];
+  writeFileSync(privateFile, `---\nname: private-${tag}\ndescription: ${marker}\n---\n${marker}\n`);
+  const traversal = relative(pluginDir, privateFile.slice(0, -3)).split(sep).join("/");
+  try {
+    for (const [link, target] of [
+      [externalLink, privateFile],
+      [internalLink, join(pluginDir, "nuclei-scan.md")],
+    ]) {
+      try {
+        symlinkSync(target, join(pluginDir, link), "file");
+        links.push(join(pluginDir, link));
+      } catch (error) {
+        if (!["EPERM", "EACCES", "ENOTSUP", "EINVAL"].includes(error.code)) throw error;
+      }
+    }
+    const linked = links.length === 2;
+    console.warn = (...args) => { warnings.push(args.join(" ")); };
+    await withMounted({}, async ({ port }) => {
+      const call = (body) => request(port, { headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      for (const name of [traversal, `${traversal}.md`, "../../README", "..\\..\\README", privateFile, "nuclei-scan\u0000.txt"]) {
+        const response = await call({ op: "skillRead", name });
+        assert.equal(response.status, 200);
+        assert.deepEqual(response.json, { ok: false, error: `skill not found: ${name}` });
+        assert.equal(response.headers["cache-control"], "no-store");
+        assert.equal(response.raw.includes(marker), false);
+      }
+      for (const name of ["nuclei-scan", "nuclei-scan.md"]) {
+        const response = await call({ op: "skillRead", name });
+        assert.equal(response.status, 200);
+        assert.equal(response.json.ok, true);
+        assert.equal(response.json.name, "nuclei-scan");
+        assert.equal(response.json.content, readFileSync(join(pluginDir, "nuclei-scan.md"), "utf8"));
+      }
+      if (linked) {
+        for (const name of [externalLink, externalLink.slice(0, -3), internalLink]) {
+          const response = await call({ op: "skillRead", name });
+          assert.equal(response.status, 200);
+          assert.deepEqual(response.json, { ok: false, error: `skill not found: ${name}` });
+          assert.equal(response.raw.includes(marker), false);
+        }
+        const catalog = await call({ op: "skillCatalog" });
+        assert.equal(catalog.status, 200);
+        assert.equal(catalog.json.ok, true);
+        const names = catalog.json.items.map((item) => item.name);
+        assert.equal(names.includes(externalLink.slice(0, -3)), false);
+        assert.equal(names.includes(internalLink.slice(0, -3)), false);
+        assert.equal(catalog.raw.includes(marker), false);
+        const regular = readdirSync(pluginDir).filter((file) => file.endsWith(".md") && file !== externalLink && file !== internalLink);
+        for (const file of regular) assert.ok(names.includes(file.slice(0, -3)), `missing regular skill ${file}`);
+        assert.ok(names.length >= regular.length);
+      } else {
+        t.diagnostic("file symlinks are unavailable on this host; catalog link exclusion was not exercised");
+      }
+    });
+  } finally {
+    console.warn = originalWarn;
+    for (const link of links) rmSync(link, { force: true });
+    rmSync(outsideDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
   assert.deepEqual(warnings, []);
 });
