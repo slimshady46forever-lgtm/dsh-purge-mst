@@ -8,6 +8,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { apply, installWebServer } from "../lib/index.js";
+import { apply as applyRedteamUi } from "../lib/redteam/ui.js";
 import {
   HOST_WRITE_PUBLIC_ERRORS,
   hostErrorLogCode,
@@ -84,7 +85,7 @@ async function withServer(t, handler) {
   });
 }
 
-function mountPluginRoutes(t, reapplyLockOptions) {
+function mountPluginRoutes(t, reapplyLockOptions, { withRedteam = false, redteam = {} } = {}) {
   const guardOptions = reapplyLockOptions ?? { reapplyLockBase: temporaryBase(t) };
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-purge-host-http-"));
   const previousHome = process.env.DSH_HOME;
@@ -96,9 +97,11 @@ function mountPluginRoutes(t, reapplyLockOptions) {
   });
   const routes = new Map();
   let cleanup = null;
+  let admitCalls = 0;
   const connection = {
     trustedHosts: [],
     admit(request) {
+      admitCalls += 1;
       const authorization = request.headers.authorization;
       if (authorization === "Bearer owner") return { peer: { principal: { kind: "owner" } } };
       return { rejection: 401 };
@@ -137,8 +140,56 @@ function mountPluginRoutes(t, reapplyLockOptions) {
     coordinator: {},
     reapplyLockOptions: guardOptions,
   });
+  if (withRedteam) {
+    applyRedteamUi({
+      __dshpEnvAdaptPreStep: true,
+      redteam,
+      webServer: host.webServer,
+      effect(fn) { return fn(); },
+      get(name) {
+        if (name === "connection") return connection;
+        if (name === "webServer") return host.webServer;
+        return undefined;
+      },
+    });
+  }
   t.after(() => cleanup?.());
+  routes.admitCalls = () => admitCalls;
   return routes;
+}
+
+async function rawRoutesExchange(t, routes, payload, timeoutMs = 10000) {
+  const server = http.createServer((incoming, response) => {
+    const route = routes.get(String(incoming.url).split("?", 1)[0]);
+    if (!route) { response.writeHead(404); response.end(); return; }
+    return Promise.resolve(route(incoming, response)).catch(() => response.destroy());
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  t.after(() => new Promise((resolve) => {
+    server.closeAllConnections?.();
+    server.close(() => resolve());
+  }));
+  const port = server.address().port;
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    let socketError = null;
+    const socket = net.connect({ host: "127.0.0.1", port });
+    t.after(() => socket.destroy());
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error(`raw exchange timed out after ${timeoutMs} ms`));
+    }, timeoutMs);
+    socket.once("connect", () => socket.write(payload(port)));
+    socket.on("data", (chunk) => { raw += chunk.toString("latin1"); });
+    socket.on("error", (error) => { socketError = error; });
+    socket.once("close", () => {
+      clearTimeout(timer);
+      resolve({ raw, socketError, port });
+    });
+  });
 }
 
 function mountCommunityRoute(t) {
@@ -1198,4 +1249,208 @@ test("the closing gate runs before admission on community, rules, and skills han
     await handler({ socket: openSocket, method: "POST", headers: {} }, openResponse);
     assert.ok(openWrites > 0, `${label} must reach admission on an unmarked connection`);
   }
+});
+
+test("a red-team request pipelined behind an abandoned main-plugin upload is never admitted", async (t) => {
+  const routes = mountPluginRoutes(t, undefined, { withRedteam: true });
+  assert.equal(typeof routes.get("/redteam/api"), "function");
+  const upload = Buffer.alloc(4 * 1024 * 1024, 0x20);
+  const secondBody = Buffer.from(JSON.stringify({ op: "noSuchReadOnlyOp" }));
+  const payload = (port) => Buffer.concat([
+    Buffer.from([
+      "POST /dsh-purge/apply HTTP/1.1",
+      `Host: 127.0.0.1:${port}`,
+      "Authorization: Bearer owner",
+      "Content-Type: application/json",
+      `Content-Length: ${upload.length}`,
+      "Connection: keep-alive",
+      "", "",
+    ].join("\r\n")),
+    upload,
+    Buffer.from([
+      "POST /redteam/api HTTP/1.1",
+      `Host: 127.0.0.1:${port}`,
+      "Authorization: Bearer owner",
+      "Content-Type: application/json",
+      `Content-Length: ${secondBody.length}`,
+      "Connection: keep-alive",
+      "", "",
+    ].join("\r\n")),
+    secondBody,
+  ]);
+  const { raw, socketError, port } = await rawRoutesExchange(t, routes, payload);
+  assert.equal(socketError, null);
+  assert.match(raw, /^HTTP\/1\.1 413 /);
+  assert.match(raw, /^connection: close\r\n/im);
+  assert.equal(raw.indexOf("HTTP/1.1", 1), -1, "only the terminal main-plugin reply is sent");
+  assert.equal(routes.admitCalls(), 1, "the pipelined red-team request never reaches owner admission");
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  assert.equal(routes.admitCalls(), 1);
+
+  // The same mounted red-team handler is live on a new connection.
+  const request = await withServer(t, (incoming, response) => routes.get(incoming.url)(incoming, response));
+  const fresh = await request("/redteam/api", JSON.stringify({ op: "noSuchReadOnlyOp" }));
+  assert.equal(fresh.status, 200, fresh.raw);
+  assert.equal(fresh.json.ok, true);
+  assert.equal(routes.admitCalls(), 2);
+});
+
+test("a main-plugin request pipelined behind an abandoned red-team upload is never admitted", async (t) => {
+  const routes = mountPluginRoutes(t, undefined, { withRedteam: true });
+  assert.equal(typeof routes.get("/dsh-purge/own-servers"), "function");
+  const oversizedBytes = 8 * 1024 * 1024 + 2 * 1024 * 1024 + 4096;
+  const upload = Buffer.alloc(oversizedBytes, 0x20);
+  const payload = (port) => Buffer.concat([
+    Buffer.from([
+      "POST /redteam/api HTTP/1.1",
+      `Host: 127.0.0.1:${port}`,
+      "Authorization: Bearer owner",
+      "Content-Type: application/json",
+      `Content-Length: ${upload.length}`,
+      "Connection: keep-alive",
+      "", "",
+    ].join("\r\n")),
+    upload,
+    Buffer.from([
+      "GET /dsh-purge/own-servers HTTP/1.1",
+      `Host: 127.0.0.1:${port}`,
+      "Authorization: Bearer owner",
+      "Connection: keep-alive",
+      "", "",
+    ].join("\r\n")),
+  ]);
+  const { raw, socketError, port } = await rawRoutesExchange(t, routes, payload);
+  assert.equal(socketError, null);
+  assert.match(raw, /^HTTP\/1\.1 413 /);
+  assert.match(raw, /^connection: close\r\n/im);
+  assert.equal(raw.indexOf("HTTP/1.1", 1), -1, "only the terminal red-team reply is sent");
+  assert.equal(routes.admitCalls(), 1, "the pipelined main-plugin request never reaches owner admission");
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  assert.equal(routes.admitCalls(), 1);
+
+  // The main-plugin route still reads the same store on a fresh connection.
+  const fresh = await new Promise((resolve, reject) => {
+    const request = http.get({
+      host: "127.0.0.1", port, path: "/dsh-purge/own-servers",
+      headers: { authorization: "Bearer owner" },
+    }, (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () => resolve({ status: response.statusCode, raw: Buffer.concat(chunks).toString("utf8") }));
+    });
+    request.on("error", reject);
+  });
+  assert.equal(fresh.status, 200, fresh.raw);
+  assert.equal(routes.admitCalls(), 2);
+});
+
+test("a terminal red-team 413 waits behind an earlier valid pipelined reply", async (t) => {
+  let unblockFirst;
+  let markFirstStarted;
+  const firstStarted = new Promise((resolve) => { markFirstStarted = resolve; });
+  const routes = mountPluginRoutes(t, undefined, {
+    withRedteam: true,
+    redteam: {
+      async probeSessions(id, payload) {
+        assert.equal(id, "audit");
+        assert.equal(payload.engagement, "audit");
+        markFirstStarted();
+        await new Promise((resolve) => { unblockFirst = resolve; });
+        return { items: [{ name: "first-op-completed" }] };
+      },
+    },
+  });
+  const oversizedBytes = 8 * 1024 * 1024 + 2 * 1024 * 1024 + 4096;
+  const upload = Buffer.alloc(oversizedBytes, 0x20);
+  const firstBody = Buffer.from(JSON.stringify({ op: "probeSessions", engagement: "audit" }));
+  const payload = (port) => Buffer.concat([
+    Buffer.from([
+      "POST /redteam/api HTTP/1.1",
+      `Host: 127.0.0.1:${port}`,
+      "Authorization: Bearer owner",
+      "Content-Type: application/json",
+      `Content-Length: ${firstBody.length}`,
+      "Connection: keep-alive",
+      "", "",
+    ].join("\r\n")),
+    firstBody,
+    Buffer.from([
+      "POST /redteam/api HTTP/1.1",
+      `Host: 127.0.0.1:${port}`,
+      "Authorization: Bearer owner",
+      "Content-Type: application/json",
+      `Content-Length: ${upload.length}`,
+      "Connection: keep-alive",
+      "", "",
+    ].join("\r\n")),
+    upload,
+  ]);
+  const exchange = rawRoutesExchange(t, routes, payload);
+  await firstStarted;
+  assert.equal(routes.admitCalls(), 1, "the later upload has not reached admission while the first reply is pending");
+  unblockFirst();
+  const { raw, socketError } = await exchange;
+  assert.equal(socketError, null);
+  assert.deepEqual([...raw.matchAll(/^HTTP\/1\.1 (\d+) /gm)].map((match) => match[1]), ["200", "413"]);
+  const secondAt = raw.indexOf("HTTP/1.1 413 ");
+  const firstReply = raw.slice(0, secondAt);
+  const secondReply = raw.slice(secondAt);
+  assert.match(firstReply, /^HTTP\/1\.1 200 OK\r\n/);
+  assert.match(firstReply, /^connection: keep-alive\r\n/im);
+  assert.match(firstReply, /first-op-completed/);
+  assert.match(secondReply, /^connection: close\r\n/im);
+  assert.match(secondReply, /"code":"request_too_large"/);
+  assert.equal(routes.admitCalls(), 2);
+});
+
+test("a terminal plugin 413 waits behind an earlier slow host-owned response", async (t) => {
+  const routes = mountPluginRoutes(t, undefined, { withRedteam: true });
+  const hostReply = Buffer.from("host-owned-first-reply");
+  routes.set("/host-owned/slow", async (_request, response) => {
+    // Longer than the terminal helper's discarded-input linger (500 ms) plus
+    // its post-flush grace (1,000 ms). Starting the plugin too early lets those
+    // timers destroy the shared socket before this host-owned reply finishes.
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    response.writeHead(200, {
+      "content-type": "text/plain; charset=utf-8",
+      "content-length": hostReply.length,
+      connection: "keep-alive",
+    });
+    response.end(hostReply);
+  });
+  const upload = Buffer.alloc(4 * 1024 * 1024, 0x20);
+  const payload = (port) => Buffer.concat([
+    Buffer.from([
+      "GET /host-owned/slow HTTP/1.1",
+      `Host: 127.0.0.1:${port}`,
+      "Authorization: Bearer owner",
+      "Connection: keep-alive",
+      "", "",
+    ].join("\r\n")),
+    Buffer.from([
+      "POST /dsh-purge/own-servers HTTP/1.1",
+      `Host: 127.0.0.1:${port}`,
+      "Authorization: Bearer owner",
+      "Content-Type: application/json",
+      `Content-Length: ${upload.length}`,
+      "Connection: keep-alive",
+      "", "",
+    ].join("\r\n")),
+    upload,
+  ]);
+  const exchange = rawRoutesExchange(t, routes, payload);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(routes.admitCalls(), 0, "the plugin request must not start while the earlier host-owned reply is pending");
+  const { raw, socketError } = await exchange;
+  assert.equal(socketError, null);
+  assert.deepEqual([...raw.matchAll(/HTTP\/1\.1 (\d+) /g)].map((match) => match[1]), ["200", "413"], raw);
+  const terminalAt = raw.indexOf("HTTP/1.1 413 ");
+  const hostResponse = raw.slice(0, terminalAt);
+  const terminalResponse = raw.slice(terminalAt);
+  assert.match(hostResponse, /^HTTP\/1\.1 200 OK\r\n/);
+  assert.match(hostResponse, /^connection: keep-alive\r\n/im);
+  assert.match(hostResponse, /host-owned-first-reply$/);
+  assert.match(terminalResponse, /^connection: close\r\n/im);
+  assert.match(terminalResponse, /"code":"request_too_large"/);
+  assert.equal(routes.admitCalls(), 1, "only the later plugin request reached plugin admission");
 });

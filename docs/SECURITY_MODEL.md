@@ -38,6 +38,9 @@ Installing into a test profile is a convenience, not a security boundary. For st
 - Applied-version drift is reconciled only when the host still shows the managed patches as applied.
 - Runtime databases, logs, archives, environment files, and keys are excluded from version control.
 - CI uses a lockfile, installs with lifecycle scripts disabled, requests read-only repository permission, and uploads only short-lived unsigned inspection packages.
+- Plugin HTTP routes, including the default-mounted red-team API, reject connections already marked as closing before authentication or work. Plugin-owned handlers on one HTTP/1.1 socket also wait in response order: a queued handler begins after the preceding queued response settles and its own response acquires the socket, including while an earlier slow host-owned reply still owns that connection. It does not continue after a terminal connection-close reply has taken ownership. Each socket retains at most `16` waiting requests; a further request destroys that connection without running, which can drop the active response too but does not affect other sockets. This bounded per-socket ordering does not establish an overall deadline, cancel running work, or reorder host-owned handlers or HTTP/2 streams. Owner authentication is still required; it is not replaced by same-origin or loopback checks.
+- The shared browser authority fence rejects untrusted Host names, opaque or non-HTTP(S) Origin values, cross-site fetch metadata, and mismatched Origin authorities. A loopback Host no longer exempts a caller from Origin checks or permits an HTTP/HTTPS scheme mismatch with the actual socket. Explicit trusted proxy hostnames retain HTTP(S) compatibility.
+- The red-team API requires `application/json`, caps collected input at `8 MiB`, uses bounded post-overflow draining, and returns fixed HTTP shapes for unreadable/malformed input and unexpected failures. Workbench-generated business errors, successful reports, and nested records are still application data and may contain requested identifiers or other controlled text.
 
 These controls reduce specific failure modes. They do not make automatic updates, imported presets, or generated code safe to run without review.
 
@@ -56,6 +59,7 @@ These controls reduce specific failure modes. They do not make automatic updates
 - All UI states are not claimed to be protected against a hostile co-resident browser extension.
 - The fork does not claim formal verification of Electron update formats, Windows job objects, or third-party tooling.
 - Repository tests are static/source-level checks unless a test explicitly launches a disposable host fixture.
+- Request-boundary tests use mounted handlers with a fake host and loopback sockets. They do not establish behavior of every reverse proxy, native desktop shell origin, host-owned route, HTTP/2 deployment, or hostile co-resident browser extension. The boundary has no new pre-overflow/total receive deadline and does not cancel work already running. Its per-socket order bound is a waiter cap with deliberate connection destruction on overflow, not an overall request deadline or complete native pipelining guarantee.
 - The preview has not been pen-tested as a complete product.
 
 ## Reporting
