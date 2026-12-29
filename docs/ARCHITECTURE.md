@@ -21,7 +21,7 @@ The compatibility metadata in the manifest describes the inherited host range an
 - **Host discovery and layout:** `host.js`, `owner-admission.js`, `host-layout.js`, `runtime-layout.js`, `next-host.js`.
 - **Path and filesystem safety:** `checked-path.js`, `path-boundary.js`, `atomic-files.js`, `atomic-writers.js`, `remove-tree.js`.
 - **Patch and archive work:** `core.js`, `extract-asar.js`, `signed-sidecars.mjs`, `tar-import.js`, `zip-extract.js`, `rollback-transaction.js`.
-- **State and recovery:** `patch-state.mjs`, `restore-backup.js`, `reapply.js`, `rewind.js`, `selfcheck.js`.
+- **State and recovery:** `patch-state.mjs`, `restore-backup.js`, `reapply.js`, `reapply-lock.js`, `rewind.js`, `selfcheck.js`.
 - **Profile features:** `presets.js`, `presets-plugin.js`, `rules.js`, `steering.js`, `skills.js`, `tuning.js`, `continue-retry.js`, `refusal-guard.js`, `refusal-retry.js`.
 - **Network and update helpers:** `net-scope.js`, `update-*.js`, `official-update.js`, `update-http.js`, `update-integrity.js`.
 

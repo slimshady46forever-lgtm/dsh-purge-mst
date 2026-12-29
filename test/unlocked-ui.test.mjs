@@ -16,6 +16,7 @@ import {
   createUnlockedController,
   deriveView,
   normalizeStatus,
+  retryAfterMs,
 } from "../lib/unlocked-ui/app.js";
 import { installWebServer } from "../lib/index.js";
 
@@ -563,6 +564,50 @@ test("a busy 503 honours Retry-After, reads fresh status, and requires a new use
   assert.deepEqual(calls.map((call) => call.method), ["GET", "POST", "GET", "GET"]);
   assert.equal(calls.filter((call) => call.method === "POST").length, 1, "only GET is repeated after the cooldown");
   controller.dispose();
+});
+
+test("Retry-After accepts bounded delta-seconds and HTTP-dates despite clock skew", async () => {
+  const localNow = Date.parse("2026-12-29T10:00:00.000Z");
+  assert.equal(retryAfterMs("0", localNow), 1000);
+  assert.equal(retryAfterMs("15", localNow), 15000);
+  assert.equal(retryAfterMs("060", localNow), 60000);
+  assert.equal(retryAfterMs("1200", localNow), 60000);
+  assert.equal(retryAfterMs("999999999999999999999999999", localNow), 60000);
+  assert.equal(retryAfterMs("", localNow), 1000);
+  assert.equal(retryAfterMs("not-a-date", localNow), 1000);
+  for (const nonHttpDate of ["+9999", "-5", "12/31/2099", "2026-12-29", "Tue, 32 Dec 2026 10:00:10 GMT", "Tue, 29 Dec 2026 25:00:10 GMT"]) {
+    assert.equal(retryAfterMs(nonHttpDate, localNow), 1000, nonHttpDate);
+  }
+  assert.equal(retryAfterMs("Tue, 29 Dec 2026 10:00:10 GMT", localNow), 10000);
+  assert.equal(retryAfterMs("Tuesday, 29-Dec-26 10:00:10 GMT", localNow), 10000, "obsolete RFC 850 date");
+  assert.equal(retryAfterMs("Tue Dec 29 10:00:10 2026", localNow), 10000, "asctime date is interpreted as GMT");
+  assert.equal(retryAfterMs("Tue, 29 Dec 2026 09:59:50 GMT", localNow), 1000, "past dates use the one-second floor");
+  assert.equal(retryAfterMs("Tue, 29 Dec 2026 10:00:10 GMT", localNow + 500000, "Tue, 29 Dec 2026 10:00:00 GMT"), 10000, "server Date beats a skewed local clock");
+  assert.equal(retryAfterMs("Tue, 29 Dec 2030 10:00:00 GMT", localNow), 60000, "far-future dates are capped");
+  assert.equal(retryAfterMs("Tue, 29 Dec 2026 10:00:10 GMT", localNow, "not-a-date"), 10000, "invalid server Date falls back to local clock");
+
+  const clock = createClock();
+  clock.advance(localNow);
+  const h = controllerHarness([
+    jsonResponse(off()),
+    jsonResponse({ ok: false, code: "state_busy" }, 503, {
+      "retry-after": "Tue, 29 Dec 2026 10:00:07 GMT",
+      "date": "Tue, 29 Dec 2026 10:00:00 GMT",
+    }),
+    jsonResponse(off({ revision: REV_C })),
+    jsonResponse(off({ revision: REV_C })),
+  ], { now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout });
+  await h.controller.refresh();
+  assert.equal(h.controller.requestToggle(), true);
+  assert.equal(await h.controller.confirmToggle(), true);
+  assert.equal(h.controller.getState().cooldown, true);
+  clock.advance(6999);
+  assert.equal(h.controller.getState().cooldown, true);
+  clock.advance(1);
+  await settle();
+  assert.equal(h.controller.getState().cooldown, false);
+  assert.equal(h.calls.filter((call) => call.method === "POST").length, 1);
+  h.controller.dispose();
 });
 
 test("background reads preserve actionable feedback while an explicit Check status clears it", async () => {

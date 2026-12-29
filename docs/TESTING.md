@@ -81,6 +81,18 @@ These tests call the actual stamp helpers against a new temporary `DSH_HOME`. Th
 | Drift-heal revision selection | With a confirmed old-version stamp, an empty old SHA is replaced with the current `apply:<version>` and immediately matches an absent revision; a real old SHA wins over a stale installed placeholder; a stale installed placeholder plus an empty old SHA refreshes to the current version. |
 | Restart guard | Repeated guard publication immediately yields valid JSON containing the package version and timestamp, with no leftover temporary file; POSIX mode is private. |
 
+### Reapply guard — `test/reapply-lock.test.mjs`
+
+These tests exercise the dedicated cooperative guard around the exported `reapplyInstalled` entry. They use temporary lock directories and a child Node process, not a live host installation.
+
+| Area | Assertion |
+|---|---|
+| Process exclusion | A second real Node process holds the actual maintenance guard; the plugin's exported reapply call reports `busy: true`, `code: "reapply_busy"`, and does not enter host work. It can enter after the other process releases. |
+| Same-process and asynchronous behavior | The real guard stays held across an unresolved await; overlap and nesting return busy without running the task. A completed task and a thrown task both release it. |
+| Failure handling | Acquisition failures return fixed messages without raw paths, PIDs, or causes and never run the task. A release warning is sanitized, reported separately, and attached without replacing the original result or exception. |
+
+This is a bounded guard, not crash recovery or a lock over every inherited host writer. The limits are recorded in [Fork notes](FORK_NOTES.md#5-cooperative-re-serialization-of-reapply). The source pin for drift healing remains separate and continues to require the complete patch report.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |

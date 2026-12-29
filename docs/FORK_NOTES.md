@@ -64,7 +64,15 @@ The function reads the applied-version stamp and current plugin version. If both
 
 The installed-revision record, applied-version stamp, and restart guard are published with `atomicWriteSync` using private creation mode, temporary-file sync, rename, and directory sync where supported. The revision and applied stamp remain two separate atomic files, not one transaction across both: a fault between them can leave a valid new revision beside the previous complete stamp. There is no torn JSON or plaintext partial record from the interrupted rename, and the next confirmed drift repair can reconcile the stamp.
 
-**Limit:** This repairs recorded attribution/state for patches reported as currently applied. It does not install missing patches, roll back a host, serialize a concurrent `reapplyInstalled`, or prove that an arbitrary host version is compatible. The report is a point-in-time check and cannot prevent a host changing immediately afterward. Atomic replacement is not a guarantee against every filesystem or hardware-cache failure.
+**Limit:** This repairs recorded attribution/state for patches reported as currently applied. It does not install missing patches, roll back a host, or prove that an arbitrary host version is compatible. The report is a point-in-time check and cannot prevent a host changing immediately afterward. Atomic replacement is not a guarantee against every filesystem or hardware-cache failure. The stamp healing path itself is not wrapped in the reapply guard below, so an independent concurrent heal is not serialized with host work.
+
+### 5. Cooperative re-serialization of reapply
+
+**Location:** `lib/reapply-lock.js`, `withReapplyLock()`; exported `reapplyInstalled()` in `lib/reapply.js`.
+
+The asynchronous reapply operation previously relied only on an in-process host-mutation marker around selected HTTP routes. That did not stop a second Node process or a separate entry point from entering the same reapply concurrently. The exported reapply entry point now acquires a dedicated `acquireMaintenanceLock` guard before inspecting or changing host state. The guard is held until the awaited operation settles, including early returns and exceptions. A busy or unusable guard returns a fixed failure without running the operation. Acquiring and releasing it never writes a second profile's mode state. A release warning is reported with fixed codes and is attached to the operation's result as metadata; it does not replace the original exception or claim that the operation failed.
+
+**Scope:** The default guard directory is `dsh-purge-reapply-lock` under the current OS account's home directory, not under a particular `DSH_HOME`. It deliberately over-serializes reapply across profiles sharing that account and plugin version. It does not coordinate with a different OS account, another installed copy of the plugin with a different home, inherited `/apply`, `/revert`, `/uninstall`, update, startup, or arbitrary host writers, or a previously crashed operation. Release uncertainty is not crash recovery. There is no host-patch journal or started/finished record here, and no claim that a process killed mid-operation leaves the host unchanged. Those limits remain open for live apply/rollback acceptance.
 
 ## Packaging changes in this fork
 
