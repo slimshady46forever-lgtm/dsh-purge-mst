@@ -91,7 +91,18 @@ These tests exercise the dedicated cooperative guard around the exported `reappl
 | Same-process and asynchronous behavior | The real guard stays held across an unresolved await; overlap and nesting return busy without running the task. A completed task and a thrown task both release it. |
 | Failure handling | Acquisition failures return fixed messages without raw paths, PIDs, or causes and never run the task. A release warning is sanitized, reported separately, and attached without replacing the original result or exception. |
 
-This is a bounded guard, not crash recovery or a lock over every inherited host writer. The limits are recorded in [Fork notes](FORK_NOTES.md#5-cooperative-re-serialization-of-reapply). The source pin for drift healing remains separate and continues to require the complete patch report.
+This is a bounded guard, not crash recovery or a lock over every inherited host writer. The limits are recorded in [Fork notes](FORK_NOTES.md#5-cooperative-re-serialization-of-host-writes). The source pin for drift healing remains separate and continues to require the complete patch report.
+
+### Host-write request boundary — `test/host-write-guard.test.mjs`
+
+The mounted-route cases use the real plugin registration wrapper over a fake host and real Node HTTP sockets. They do not install, patch, revert, or uninstall a real DSH installation; the positive contention case exercises the exported guard runner rather than running a destructive route after release.
+
+| Area | Assertion |
+|---|---|
+| Process contention | While a second real Node process holds the actual maintenance guard, `POST /dsh-purge/apply`, `/revert`, and `/uninstall` each return `409` with `code: "host_busy"`, the fixed public error, `Cache-Control: no-store`, and no `Retry-After`. No route body or host work runs, and the in-process marker is not left behind. |
+| Unavailable guard | An injected acquisition failure returns `503`, `code: "reapply_lock_failed"`, the fixed public error, `Cache-Control: no-store`, and `Retry-After: 1`. Raw exception text and paths are absent from the HTTP response. |
+| Same-process ownership | An existing in-process marker returns the fixed `409` and is neither claimed nor cleared by the refused request. The runner distinguishes a refusal before entry from a settled task that reports release uncertainty. |
+| Error vocabulary | The public-code table is closed; unknown codes fail internally. Diagnostic logging accepts only a fixed code-shaped token, not raw messages, paths, or causes. Mounted routes map acquisition failures and all three routes contain explicit fixed mappings for their expected failure stages. |
 
 ### Release-safety tests — `test/release-safety.test.mjs`
 

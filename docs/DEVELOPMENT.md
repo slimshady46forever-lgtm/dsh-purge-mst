@@ -85,7 +85,7 @@ The default suite uses Node's built-in test runner. Repository and release tests
 - `matchesUnpackedSource`: sidecar existence, type, size, and digest equality;
 - `healVersionDrift`, `hostReadyForVersionDriftHeal`, and `hostCleanEnoughToKeep`: stamp mutation only after the desktop surface is not sealed and the complete patch report has no pending or unmatched rows. The drift tests also pin non-placeholder revision priority and a non-empty refreshed placeholder when the old stamp and installed revision carry no usable SHA.
 
-Only those helpers are evaluated, not the surrounding modules. Real temporary-directory tests separately exercise the actual stamp writers and fault injection without patching a host. Another test holds the real cooperative reapply guard in a second Node process and verifies busy/release behavior; it does not claim crash-safe host patching. More detail and gaps are in [TESTING.md](TESTING.md).
+Only those helpers are evaluated, not the surrounding modules. Real temporary-directory tests separately exercise the actual stamp writers and fault injection without patching a host. Another test holds the real cooperative reapply guard in a second Node process and verifies busy/release behavior. A further suite mounts the real plugin request wrapper over a fake host to check the three host-write routes' process contention, fixed busy/unavailable replies, and error sanitization. These are bounded cooperative checks, not crash-safe host patching or a live apply/rollback test. More detail and gaps are in [TESTING.md](TESTING.md).
 
 ## Live-host testing
 
