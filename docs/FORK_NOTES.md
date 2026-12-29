@@ -58,7 +58,7 @@ The function reads the applied-version stamp and current plugin version. If both
 
 1. It awaits `hostReadyForVersionDriftHeal()`. A desktop surface still sealed by an ASAR boundary fails the check. Otherwise `hostCleanEnoughToKeep()` requires a located base, present clean markers, and an awaited patch report with no `pending` or `unmatched` row.
 2. If inspection throws or returns false, it returns `false` without updating the stamp. `healVersionDrift` is async; callers must await it or handle its rejection.
-3. Only after that proof does it rewrite the applied stamp to the currently installed revision, falling back to the previous stamp's SHA, and return `true`.
+3. Only after that proof does it atomically rewrite the applied stamp and return `true`. It prefers a non-placeholder revision from the installed-revision record, then from the previous stamp. If only a recognized `apply:<old-version>` placeholder is available, it refreshes that placeholder for the current plugin version. If neither record carries a revision, it creates `apply:<current version>` through `resolveApplySha` rather than publishing an empty SHA.
 
 **Why:** Updating the plugin package can change the version string before the host stamp is refreshed, even when the managed host changes are still present.
 

@@ -6,10 +6,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ensureInstalledRevSeed,
+  healVersionDrift,
   markPatchesApplied,
   markSettleRestart,
   readAppliedStamp,
   shouldSkipSettleRestart,
+  stampMatches,
 } from "../lib/reapply.js";
 
 const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -121,4 +123,28 @@ test("settle restart guard replaces atomically and becomes readable immediately"
   if (process.platform !== "win32") {
     assert.equal(fs.statSync(fixture.guard).mode & 0o777, 0o600);
   }
+});
+
+test("version-drift heal persists a usable real or refreshed revision", async (t) => {
+  const fixture = useTempHome(t);
+  const confirmed = async () => true;
+  fs.mkdirSync(fixture.stateDir, { recursive: true });
+  const oldStamp = (sha) => JSON.stringify({ version: "previous-version", sha, at: new Date().toISOString() });
+
+  fs.writeFileSync(fixture.applied, oldStamp(""), "utf8");
+  assert.equal(await healVersionDrift(confirmed), true);
+  assert.deepEqual(readAppliedStamp(), { version: packageVersion, sha: `apply:${packageVersion}` });
+  assert.equal(stampMatches(readAppliedStamp(), packageVersion, fs.existsSync(fixture.rev) ? fs.readFileSync(fixture.rev, "utf8") : ""), true);
+
+  fs.writeFileSync(fixture.applied, oldStamp("0123456789abcdef"), "utf8");
+  fs.writeFileSync(fixture.rev, "apply:previous-version\n", "utf8");
+  assert.equal(await healVersionDrift(confirmed), true);
+  assert.equal(readAppliedStamp().sha, "0123456789abcdef");
+
+  fs.writeFileSync(fixture.applied, oldStamp(""), "utf8");
+  fs.writeFileSync(fixture.rev, "apply:previous-version\n", "utf8");
+  assert.equal(await healVersionDrift(confirmed), true);
+  assert.equal(readAppliedStamp().sha, `apply:${packageVersion}`);
+  assert.equal(readAppliedStamp().sha.trim(), readAppliedStamp().sha);
+  assertNoTemps(fixture.stateDir);
 });

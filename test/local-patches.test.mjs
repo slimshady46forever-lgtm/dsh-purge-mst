@@ -84,6 +84,8 @@ test("verified staging still prefers signed digests and treats unexpected entrie
 
 function loadHealVersionDrift(overrides = {}) {
   const source = read("lib/reapply.js");
+  const helpers = between(source, "function isApplyPlaceholder(", "function writeInstalledRev(")
+    .replace(/^export\s+/gm, "");
   const text = between(source, "export async function healVersionDrift(", "export function healEmptyAppliedStamp()")
     .replace(/^export\s+/, "");
   const state = { writes: [], ...overrides };
@@ -94,7 +96,7 @@ function loadHealVersionDrift(overrides = {}) {
     writeAppliedStamp: (value) => state.writes.push(value),
     installedRev: () => state.installedRev || "",
   };
-  return { fn: vm.runInNewContext(`(${text})`, context), state };
+  return { fn: vm.runInNewContext(`(() => { ${helpers}\n${text}\nreturn healVersionDrift; })()`, context), state };
 }
 
 test("version-drift repair reconciles only a confirmed clean applied host", async () => {
@@ -125,6 +127,28 @@ test("version-drift repair reconciles only a confirmed clean applied host", asyn
   ({ fn, state } = loadHealVersionDrift({ stamp: null, version: "new" }));
   assert.equal(await fn(), false);
   assert.deepEqual(state.writes, []);
+});
+
+test("version-drift healing never publishes an empty or stale placeholder SHA", async () => {
+  let { fn, state } = loadHealVersionDrift({ stamp: { version: "old", sha: "" }, version: "new" });
+  assert.equal(await fn(), true);
+  assert.deepEqual(state.writes, ["apply:new"]);
+
+  ({ fn, state } = loadHealVersionDrift({ stamp: { version: "old", sha: "0123456789abcdef" }, version: "new", installedRev: "apply:old" }));
+  assert.equal(await fn(), true);
+  assert.deepEqual(state.writes, ["0123456789abcdef"]);
+
+  ({ fn, state } = loadHealVersionDrift({ stamp: { version: "old", sha: "" }, version: "new", installedRev: "apply:old" }));
+  assert.equal(await fn(), true);
+  assert.deepEqual(state.writes, ["apply:new"]);
+
+  ({ fn, state } = loadHealVersionDrift({ stamp: { version: "old", sha: "applied" }, version: "new", installedRev: "apply:old" }));
+  assert.equal(await fn(), true);
+  assert.deepEqual(state.writes, ["apply:new"]);
+
+  ({ fn, state } = loadHealVersionDrift({ stamp: { version: "old", sha: " oldsha " }, version: "new" }));
+  assert.equal(await fn(), true);
+  assert.deepEqual(state.writes, ["oldsha"]);
 });
 
 function loadHostCleanEnoughToKeep(state) {

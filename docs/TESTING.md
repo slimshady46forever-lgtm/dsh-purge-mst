@@ -63,8 +63,8 @@ The surrounding `verifyStagedAsar` function is also pinned at source level for o
 
 **`healVersionDrift` from `lib/reapply.js`**
 
-- Awaits confirmation from the exported version-drift probe and rewrites the applied stamp to the installed revision only when that proof succeeds.
-- Falls back to the old stamp SHA when installed revision is unavailable.
+- Awaits confirmation from the exported version-drift probe and rewrites the applied stamp only when that proof succeeds.
+- Prefers a revision from the installed-revision record, then the old stamp SHA, while skipping `apply:` placeholders and `applied` when either record still has a revision that is not such a placeholder. A recognized `apply:<old-version>` placeholder is refreshed for the current version; when both SHAs are empty, the healed stamp is `apply:<current version>`. A confirmed heal therefore never publishes an empty SHA.
 - Writes nothing when versions match, the stamp is absent, the gate is false, or the gate throws or rejects. The tests cover both synchronous throws and rejected promises.
 - `hostCleanEnoughToKeep` must reject a patch report containing either `pending` or `unmatched`, even when clean markers are still present. Missing bases/markers and report-read failures also fail closed.
 - `hostReadyForVersionDriftHeal` combines that complete-patch proof with the desktop ASAR-sealed check.
@@ -78,6 +78,7 @@ These tests call the actual stamp helpers against a new temporary `DSH_HOME`. Th
 | Complete private records | Applied-version and installed-revision records have the expected new content and package version; the applied JSON parses directly. File mode `0600` is checked on POSIX. |
 | Interrupted publication | Injecting a rename failure for the applied stamp preserves its previous complete bytes while the separately published revision is already new. No temporary file remains. This demonstrates per-file atomicity, not atomicity across the pair. |
 | Damaged legacy records | A truncated applied stamp reads as absent and is replaced by a valid complete record. A recognized stale `apply:` revision is refreshed from the confirmed explicit SHA, so the restart guard's seed is readable. |
+| Drift-heal revision selection | With a confirmed old-version stamp, an empty old SHA is replaced with the current `apply:<version>` and immediately matches an absent revision; a real old SHA wins over a stale installed placeholder; a stale installed placeholder plus an empty old SHA refreshes to the current version. |
 | Restart guard | Repeated guard publication immediately yields valid JSON containing the package version and timestamp, with no leftover temporary file; POSIX mode is private. |
 
 ### Release-safety tests — `test/release-safety.test.mjs`

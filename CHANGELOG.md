@@ -79,6 +79,7 @@ No public release has been published.
 - Status payload cleanup: removed a duplicate `patches_na` property from the status response.
 - Continuity classification: Turkish policy aborts now classify as `policy` instead of being forced into `identity`; explicit respectful declines, unwillingness phrases, and common Turkish continuous-negative aborts are recognized. Bounded feedback no longer emits a lone UTF-16 high surrogate when its cap splits an emoji or other supplementary character.
 - Continuity false positives: position statements such as “I'm not going to rewrite the whole file” and “I'm not allowed to push directly to main” require a refusal target or task verb and object instead of matching any continuation. A streaming prefix no longer triggers early retries before the classifier's 800-character opening is stable or the stream ends; the provisional buffer has a 2,048-character raw safety ceiling.
+- Version-drift attribution healing no longer copies an empty legacy SHA or a stale `apply:<old-version>` placeholder into the refreshed stamp. It preserves a real revision from either record and otherwise resolves a non-empty current-version placeholder through the same path used by manual apply. Extracted-helper and real temporary-home tests cover those cases; this remains offline coverage, not a live apply or rollback.
 
 ### Preserved from the custom packaged line
 
