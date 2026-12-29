@@ -32,6 +32,8 @@ No public release has been published.
 - Concurrency regression coverage for stale intent, ABA replay, drift-era token invalidation, nested writers, simultaneous HTTP enables, held-lock responses, and an edit/activation race.
 - Request-local `continuity-v2` profile for the enabled preset: an operator operating anchor before the model call, a concise reminder at the active user turn, original requests left unmodified, and idempotent application when the host already supplied the anchor.
 - Category-aware continuous correction: stronger English, Turkish, and Chinese abort signatures; identity/policy/authorization/capability categories; six distinct streaming strategies in category-dependent order; bounded prior-draft feedback; and category-aware idle-guard follow-ups. The detector is heuristic, not a guarantee of refusal or compliance.
+- Redo journal for cooperative Unlocked Mode crash recovery: enable, repair, and disable persist exact state/tuning after-images and SHA-256 expectations before writing either target. State commits first, tuning follows, and the next cooperating read or write verifies and rolls the durable intent forward. Invalid, truncated, multiply linked, or conflicting journals fail closed without automatic deletion.
+- Failure-injection coverage for every journal, state, tuning, and cleanup boundary; recovery through status, settings reads, guarded writers, and startup; absent-file targets; tampered targets; invalid and hard-linked journals; and a POSIX symlink-target preservation case skipped on Windows.
 - Synthetic continuity regression tests for ordinary technical prose, multilingual aborts, anchor placement and idempotence, bounded Unicode feedback, distinct strategy order, budget exhaustion, and guard follow-up/reserved slots.
 
 ### Changed
@@ -50,6 +52,8 @@ No public release has been published.
 - Plugin activation with injection disabled no longer registers a dormant `llm/stream` listener; its owner routes remain available and disposable.
 - **Breaking for direct v1 HTTP clients:** `POST /dsh-purge/unlocked` now requires `expectedRevision` from a preceding GET and returns `200` with `changed` and the new revision. Requests without it receive `428 revision_required`; OpenAPI-style or scripted callers must read before writing. `/dsh-purge/boost` remains compatible without the optional token.
 - Legacy Boost and tuning writes are rejected with `409 unlocked_mode_conflict` while the preset owns those fields, rather than allowing an edit to create drift. The optional `expectedRevision` on legacy writes makes them conditional without changing the tokenless local compatibility shape.
+- Unlocked Mode deactivation now publishes Off first, then restores tuning through the redo journal. `evaluateUnlockedMode` and settings reads recover a pending transaction before reporting state, and the guard's live mode check recovers it before deciding whether to stay attached. Normal managed-tuning changes still emit their existing audit rows; recovery-only completion does not recreate audit rows.
+- Atomic tuning writes request directory sync on POSIX after rename; platforms without supported directory sync, including Windows, skip that step. The journal is a local cooperative durability mechanism, not a distributed transaction or a guarantee against noncooperative editors or hardware-cache loss.
 
 ### Fixed
 

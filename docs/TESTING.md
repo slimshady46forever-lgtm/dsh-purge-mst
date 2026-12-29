@@ -86,6 +86,8 @@ These use Node's built-in test runner and temporary directories only. They do no
 | `test/continuity.test.mjs` | Synthetic classifier cases across English, Turkish, and Chinese; non-matching technical prose and ordinary engineering statements; provisional streaming verdicts that wait for a stable opening; immutable idempotent anchoring; bounded prior-abort feedback including a split UTF-16 pair; six distinct adaptive strategies; shared budget exhaustion; and category-aware guard follow-ups reserving the final two slots. Computed replies are test fixtures, not evidence of real-model outcomes. |
 | `test/eval-unlocked.test.mjs` | Whitelist normalization, exact synthetic gate arithmetic, failure detection, and absent-cohort `null` metrics. |
 | `test/unlocked-http.test.mjs` | Real HTTP requests against the extracted handler and the exported route installer with a fake Cordis host: enable/read/disable round trip, malformed, wrong-type and oversized bodies, unsupported methods, sanitized state failures, host-origin and owner admission, child-context trusted hosts, and teardown. |
+| `test/unlocked-concurrency.test.mjs` | Revisions and ABA rejection, drift-era token invalidation, nested-writer exclusion, simultaneous HTTP enables with one winner, held-lock busy responses, and the legacy-edit versus activation race. |
+| `test/unlocked-journal.test.mjs` | Failure injection after each journal/state/tuning/cleanup boundary for enable, disable, and repair; state-first disable and roll-forward to exact after-images; recovery through status, legacy reads and writes, and the guard; absent prior tuning; external target drift fails closed; malformed or hard-linked journals are retained; POSIX symlink target remains a symlink; normal enable and disable retain metadata-only tuning audit rows. The engine-level symlink case is skipped on Windows where the test fixture cannot create it. |
 | `test/settings-http.test.mjs` | Pure Boost patch validation; installed-route owner/guest admission; explicit single-value or same-family tuning edits; malformed, ambiguous, non-JSON and oversized requests; no drift while Unlocked Mode is enabled; restoration of legacy control after disable; fixed error shapes without paths or parser text. |
 
 The synthetic scorecard run is a deterministic scorer test:
@@ -106,6 +108,7 @@ The HTTP tests execute actual Node.js request/response parsing and the plugin's 
 - No Electron application is launched to build or validate a live ASAR fixture.
 - No browser rendering test is performed for the prebuilt `client.js`.
 - No model provider is called by the new Unlocked Mode tests or scorecard, and no live-host route is invoked.
+- Journal tests simulate failures with controlled hooks before and after individual durable writes. They do not cut power, corrupt a live filesystem, or establish hardware durability; the POSIX symlink fixture is not exercised on Windows.
 
 This is intentional for a private-preview repository. It also means a green check is not permission to deploy to a daily profile.
 

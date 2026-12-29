@@ -17,6 +17,7 @@ DSH Purge MST is currently a **private preview**. This roadmap separates what th
 - [x] Add real HTTP contract, owner/origin admission, child-context trusted-host, and route-disposal tests against the exported route installer with a fake host.
 - [x] Publish an evidence-grounded operator runbook with backup, recovery, rollback limits, and manual acceptance checks.
 - [x] Add request-local `continuity-v2` steering, multilingual abort categories, adaptive streaming/guard strategies, and synthetic budget/boundary tests without claiming measured real-model improvement.
+- [x] Add a redo journal for enable, repair, and disable with state-first commits, verified before/after hashes, cooperating read/write roll-forward, and failure-injection plus fail-closed corruption tests. Live power-loss durability and the host acceptance matrix remain open.
 
 ## Before the first public release
 

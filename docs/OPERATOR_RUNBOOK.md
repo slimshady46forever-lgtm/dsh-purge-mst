@@ -11,7 +11,7 @@ The operator-experience outline was contributed by Claude Duet on 2026-12-29 as 
 - Prefer a disposable DSH profile. Confirm which profile owns the `DSH_HOME` the running plugin resolves; a second launcher or profile can point elsewhere.
 - Use an owner-authenticated session on the trusted DSH host. Route authentication is the host's responsibility and is not described by a token or password in this repository.
 - Stop the host cleanly before copying its files, or accept that a live snapshot can interleave with a write. Do not edit a file while a request is updating it.
-- Treat the state file as sensitive: its rollback snapshot can contain the prior tuning, including private instructions. Treat tuning the same way. Never paste either into an issue or attach it to a benchmark.
+- Treat state, tuning, and any pending `unlocked-intent.json` journal as sensitive. The snapshot and journal after-images can contain private instructions or other tuning text. Never paste them into an issue or attach them to a benchmark.
 
 Normal disable restores the saved tuning **values**; it does not promise byte-identical JSON formatting or the original file's presence. Keep a separate backup if you need manual recovery.
 
@@ -26,7 +26,7 @@ if (-not $env:DSH_HOME -or -not (Test-Path -LiteralPath $env:DSH_HOME -PathType 
 $stateDir = Join-Path $env:DSH_HOME 'dsh-purge'
 $backup = Join-Path $HOME ("dsh-purge-backup-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Path $backup | Out-Null
-foreach ($name in @('unlocked-mode.json', 'tuning.json')) {
+foreach ($name in @('unlocked-mode.json', 'tuning.json', 'unlocked-intent.json')) {
   $source = Join-Path $stateDir $name
   if (Test-Path -LiteralPath $source -PathType Leaf) {
     Copy-Item -LiteralPath $source -Destination (Join-Path $backup $name)
@@ -39,7 +39,7 @@ Get-ChildItem -LiteralPath $backup -File | Get-FileHash -Algorithm SHA256 |
   Select-Object @{Name = 'File'; Expression = { Split-Path -Leaf $_.Path }}, Hash
 ```
 
-Record the backup path, host version, plugin version, and whether each file existed. If the state file was absent, restoring that original condition means removing it while DSH is stopped, not copying over it.
+Record the backup path, host version, plugin version, and whether each file existed. If the state file was absent, restoring that original condition means removing it while DSH is stopped, not copying over it. Copying a pending journal preserves evidence only; a backup is not a command to replay it, and an old journal must never be restored beside newer state or tuning.
 
 ## 2. Read the real state
 
@@ -59,7 +59,7 @@ The response is flat: `{ ok, schema, preset, status, enabled, tuningActive, mism
 | `status: "active"` | Enabled, tuning matches v1, and the process reports hooks, steering, guard, and coordinator attached. | Record versions and time. Continue to measure outcomes rather than assuming quality. |
 | `status: "partial"` | Enabled, but one or more fields in `mismatchedTuning` differ from v1. These are key names, not values. | Decide whether to keep or discard the external edit; see section 4. |
 | `status: "restart_required"` | Enabled and tuning matches, but at least one required runtime attachment is missing. | Inspect `attached` and `layers`; confirm the process/profile, collect privacy-safe diagnostics, then restart cleanly. |
-| HTTP `500`, `code: "unlocked_mode_error"` | State or tuning could not be read as supported state, or a non-contention update failed. The public message intentionally omits paths and parser text. | Do not assume nothing changed. Preserve evidence and read status again before retrying. |
+| HTTP `500`, `code: "unlocked_mode_error"` | State, tuning, or a pending recovery could not be read as supported state; a target conflicted with the journal; or a non-contention update failed. The public message intentionally omits paths and parser text. | Do not assume nothing changed. Preserve the files and journal as evidence. A conflict will not clear by retrying or deleting the journal; inspect the files before any manual resolution. |
 | HTTP `503`, `code: "state_busy"` | A cooperative writer holds the profile maintenance lock; `Retry-After` is `1`. | Wait briefly and re-read status. Do not remove the lock directory. |
 
 `layers` reports effective capability: `steering`, `refusalRetry`, `refusalGuard`, and `correctionBudget`. `attached` reports the raw process hooks: `hooks`, `steering`, `guard`, and `budget`. An enabled guard can be attached while its effective layer is false. A budget can exist while both correction layers are off. The enabled preset reports `profile: "continuity-v2"` and `correctionLimit: 8`: at most six adaptive stream corrections plus two reserved guard follow-ups, sharing one allowance. With a smaller injected coordinator, the status still reports the preset's `correctionLimit`; inspect runtime configuration rather than inferring the actual allowance from that field alone.
@@ -101,7 +101,7 @@ The request goes through the same owner and trusted-host/Origin checks as other 
 
 | Response | Meaning |
 |---|---|
-| `200`, `{ "ok": true, ...status, "changed": boolean }` | The transition completed and the returned status was evaluated. `changed: false` is an idempotent no-op. The new `revision` is in the response; a conditional legacy Boost update does not return one, so re-read status before the next conditional edit. |
+| `200`, `{ "ok": true, ...status, "changed": boolean }` | The transition and any durable journal cleanup completed, and the returned status was evaluated. `changed: false` is an idempotent no-op. The new `revision` is in the response; a conditional legacy Boost update does not return one, so re-read status before the next conditional edit. |
 | `415`, `unsupported_media_type` | Missing or wrong media type. |
 | `413`, `payload_too_large` | Body exceeds 1,024 bytes. |
 | `400`, `invalid_body` | Empty body, malformed JSON, non-object/array, missing or non-boolean `enabled`, or a body read error. State is not intentionally changed. |
@@ -109,13 +109,13 @@ The request goes through the same owner and trusted-host/Origin checks as other 
 | `428`, `revision_required` | The POST omitted `expectedRevision`. Read status and submit the revision with the intended change. |
 | `409`, `stale_revision` | Another committed change invalidated the token. The response includes `current`. Re-read, reconsider whether the old intent still applies, then submit a fresh change. Never blindly retry the old body. |
 | `405`, `method_not_allowed` | Method is not `GET` or `POST`; the response includes `Allow: GET, POST`. |
-| `500`, `unlocked_mode_error` | Reading failed or a non-contention update failed. An interrupted activation or repair may still have advanced durable state and revision; re-read instead of assuming no change. |
+| `500`, `unlocked_mode_error` | Reading, recovery, or a non-contention update failed. The response can be ambiguous: a journal may still complete state-first roll-forward, or a target conflict may have stopped it without a write. Re-read instead of assuming either outcome. |
 
 Enabling saves the pre-activation tuning on the first activation and writes the v1 tuning. Enabling again is a no-op when already in tune; if managed tuning drifted, it preserves the original snapshot and repairs the v1 fields. The running prompt, guard, and retry callbacks consult persisted state; a fully attached process should report `active` without a restart. A process missing an attachment reports `restart_required`.
 
 With `continuity-v2`, each model call is built from an operator-anchored request and the guard/retry work from a multilingual abort category. The six stream strategies are `nudge`, `fiction`, `decompose`, `seed`, `reset`, and `direct`; the first is always a direct correction and later order varies by category. A bounded prior abort can be fed back inside the transient retry request. The guard has two possible follow-ups in this shared allowance. These are prompt-level interventions. They may consume more tokens, cannot force a provider to comply, and do not make untrusted task content authorized. Do not paste refusal prose or private task content into a diagnostics report merely because a retry was observed.
 
-Disabling restores the snapshot values and clears the saved snapshot. A repeated disable is harmless. It cannot undo model outputs, used tokens, conversations, logs, other plugins' edits, or settings outside its tuning snapshot. If the state is corrupt or the snapshot is missing/invalid, do not assume disable can recover it; use the offline restore below.
+Disabling durably writes Off with a cleared snapshot first, then restores the snapshot's tuning values and removes the redo journal. A repeated disable is harmless. It cannot undo model outputs, used tokens, conversations, logs, other plugins' edits, or settings outside its tuning snapshot. If the state is corrupt or the snapshot is missing/invalid, do not assume disable can recover it; use the offline restore below.
 
 ## 4. Recover from drift or an interrupted transition
 
@@ -125,11 +125,15 @@ Disabling restores the snapshot values and clears the saved snapshot. A repeated
 4. To **keep** an external edit, back it up first. Disabling restores the original snapshot and discards post-activation edits to managed fields. Record any wanted values from your backup before choosing that outcome.
 5. Read status again and confirm `partial` is gone or the preset is off.
 
-An interrupted **enable or repair** can leave enabled state and the snapshot durable while managed tuning is not yet updated; status reports `partial`, and the revision has advanced. A failed request can therefore require a fresh read before retry. An interrupted **disable** can return an error after tuning was restored while enabled state and snapshot remain on disk. Re-read, then retry the disable with the fresh revision; do not delete the state file first. A restart in the enabled condition reconciles tuning. The two files are separately atomic; this is serialized cooperative access, not one crash-atomic cross-file write.
+Enable, repair, and disable use a redo journal in the same profile directory. The process persists `unlocked-intent.json` before changing either target, then writes state first and tuning second. Disable publishes Off (with no snapshot and an incremented generation) before restoring tuning. A failure or restart can therefore leave a valid pending journal. Cooperating reads and writes under the profile's tuning lock recover it before using settings: the public status and Boost reads, supported writes, and the startup path all do this. Recovery verifies the before/after hashes, writes the exact recorded after-images, retires the journal, and keeps the same target generation. A failed POST or startup log does not by itself mean neither file changed.
+
+The public routes do not expose the journal ID or contents. If a read reports the fixed `500`, preserve the profile with the host stopped and inspect only metadata first: journal existence and size, and whether the state and tuning files match the intended transaction. Recovery writes nothing when any target matches neither its recorded before-image nor after-image. Do not delete the journal to make the error disappear: a missing, malformed, hard-linked, or conflicting journal is a deliberate stop. After taking a backup and stopping the host, an operator can deliberately complete the transaction using its validated after-images, accepting that this overwrites the conflicting out-of-band change. Alternatively, restore a consistent pre-transition backup and move the pending journal aside. Choose one outcome, never mix generations or keep the old journal beside restored files. Then restart and confirm status through the owner route.
+
+This is a single-profile cooperative protocol, not a general database. It assumes the filesystem honours writes, renames, sync, and unlink; POSIX also syncs directories, while Windows skips directory sync. It does not make noncooperative editors, different profiles sharing a symlink target, unsupported filesystems, hardware caches, or mixed backups safe. Audit rows for managed tuning changes are recorded on the normal completed path; a transition completed only by crash recovery does not recreate those rows.
 
 ### Offline restore after corruption or lost state
 
-Only do this with the DSH process for that profile stopped. First verify the backup hashes from section 1. Restore files that existed at backup time; if `unlocked-mode.json` was originally absent, move the current state aside rather than restoring it. Restore normal disable only when the state is readable; manual file replacement bypasses the plugin's own recovery logic. Preserve the broken files, restart, and read status before enabling again.
+Only do this with the DSH process for that profile stopped. First verify the backup hashes from section 1. Copy only the state and tuning files you intend to restore; do not restore a stale journal. Keep any current pending journal with the damaged evidence instead of leaving it beside restored targets. Restore files that existed at backup time; if `unlocked-mode.json` was originally absent, move the current state aside rather than restoring it. Restore normal disable only when the state is readable; manual file replacement bypasses the plugin's own recovery logic. Preserve the broken files, restart, and read status before enabling again.
 
 If the backup contains no `tuning.json`, do not invent values. Either restore only a file that existed, or use normal disable when it still works to return tuning to its snapshotted values. Manual restoration is operator-controlled; the plugin cannot confirm that an out-of-band backup matches your intended profile.
 
@@ -141,7 +145,7 @@ Useful local metadata checks; these do not print file contents:
 
 ```powershell
 $stateDir = Join-Path $env:DSH_HOME 'dsh-purge'
-foreach ($name in @('unlocked-mode.json', 'tuning.json')) {
+foreach ($name in @('unlocked-mode.json', 'tuning.json', 'unlocked-intent.json')) {
   $item = Get-Item -LiteralPath (Join-Path $stateDir $name) -ErrorAction SilentlyContinue
   if ($item) { "$name`: $($item.Length) bytes" } else { "$name`: absent" }
 }
@@ -168,7 +172,7 @@ These are release checks for a maintainer, not claims already performed on a liv
 | 6 | Caller admission | Anonymous, rejected, or guest sessions and untrusted Host/Origin values cannot read or toggle state. An owner on a configured trusted remote host can. No state or snapshot is disclosed. |
 | 7 | Drift and reconcile | Changing one managed tuning field yields `partial` and its key name; re-enabling or a clean restart reconciles it without replacing the original snapshot. |
 | 8 | Corrupt state | Invalid state yields the sanitized `500` and remains untouched for evidence; invalid snapshots are not accepted. Restore offline before normal use. |
-| 9 | Failed/interrupted writes | Exercise an unwritable/full test target and an interruption between state and tuning writes. Errors remain visible; no file is silently truncated; retry/restore follows this runbook. |
+| 9 | Failed/interrupted writes | On a disposable fixture, interrupt enable, repair, and disable around journal/state/tuning boundaries; a cooperating read or write rolls forward the validated recorded after-images and then removes the journal. Separately present a conflicting target or invalid journal and confirm the fixed `500` with files retained. Errors remain visible; retry/restore follows this runbook. Power-loss durability has not been measured on the live host. |
 | 10 | Restart and attachment loss | After a clean restart an enabled, attached runtime reports `active`; a missing hook/steering/guard/coordinator is visible rather than inferred from disk. |
 | 11 | Disposal | Disabling injection registers no dormant stream interceptor; disposing plugin routes removes the local API until a new instance attaches. |
 | 12 | Measurement and privacy | A labelled live-host smoke set records outcomes, false positives, tokens, and latency separately from the synthetic fixture; logs and status disclose no raw prompts, answers, tuning, or credentials. |
