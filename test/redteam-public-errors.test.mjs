@@ -13,7 +13,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { RedteamStore, dispatch, dispatchAsync } from "../lib/redteam/store-core.js";
 import {
   RedteamPublicError,
@@ -22,7 +21,6 @@ import {
   redteamPublicMessage,
 } from "../lib/redteam/public-errors.js";
 import { loadPlatformConfig } from "../lib/redteam/platform-config.js";
-import { POC_FTS_DDL } from "../lib/redteam/schema.js";
 import { apply } from "../lib/redteam/ui.js";
 
 async function withTempRoot(prefix, run) {
@@ -168,6 +166,8 @@ test("mounted red-team HTTP keeps business errors and hides native storage failu
     try {
       const opened = store.openEngagement("Round17 Audit", [], { bindCurrent: false });
       const engagement = opened.id;
+      const corruptKnowledge = "ROUND17_KNOWLEDGE_SECRET not a sqlite database";
+      writeFileSync(store.knowledgePath(), corruptKnowledge, "utf8");
       await withStoreServer(t, store, async ({ port }) => {
         console.warn = (...args) => warnings.push(args.join(" "));
 
@@ -176,9 +176,9 @@ test("mounted red-team HTTP keeps business errors and hides native storage failu
         assert.deepEqual(intentional.json, { ok: false, error: "unknown op: round17-unknown-private-op" });
         assert.deepEqual(warnings, []);
 
-        // The existing knowledge schema is malformed upstream. Exercise the real
-        // store through the HTTP boundary: its native SQLite diagnostic must not
-        // become a response or a log message.
+        // Corrupt the real knowledge database so opening it raises a native
+        // SQLite diagnostic. It must not become a response or a log message,
+        // and the store must leave the operator's file untouched.
         const native = await postJson(port, { op: "pocSearch", engagement, q: "round17" });
         assert.equal(native.status, 200);
         assert.deepEqual(native.json, { ok: false, error: REDTEAM_OPERATION_FAILED });
@@ -186,6 +186,7 @@ test("mounted red-team HTTP keeps business errors and hides native storage failu
         assert.equal(/syntax|sqlite|constraint|knowledge\.db/i.test(native.raw), false);
         assert.equal(warnings.length, 1);
         assert.match(warnings[0], /^\[dsh-purge\] red-team dispatch failed\/[A-Z][A-Z0-9_]{1,63}$/);
+        assert.equal(readFileSync(store.knowledgePath(), "utf8"), corruptKnowledge);
 
         const again = await postJson(port, { op: "still-not-an-operation", engagement });
         assert.deepEqual(again.json, { ok: false, error: "unknown op: still-not-an-operation" });
@@ -358,38 +359,13 @@ test("attack-file read failures return a fixed content marker", async () => {
   });
 });
 
-class PocStore extends RedteamStore {
-  constructor(root, db) {
-    super(root);
-    this.testDb = db;
-  }
-  kb() { return this.testDb; }
-}
-
-const VALID_POC_SCHEMA = `
-CREATE TABLE poc (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  code TEXT NOT NULL UNIQUE,
-  title TEXT NOT NULL,
-  kind TEXT, category TEXT, cve TEXT, component TEXT, versions TEXT,
-  severity TEXT, language TEXT, source TEXT, source_url TEXT,
-  description TEXT, usage TEXT, content TEXT, path TEXT,
-  verified INTEGER DEFAULT 0, verified_note TEXT,
-  hit_count INTEGER DEFAULT 0, used_on TEXT, tags TEXT,
-  engagement_id TEXT, engagement_name TEXT, asset_target TEXT,
-  found_by_agent TEXT, created_by TEXT, created_at TEXT, updated_at TEXT
-);`
-
 test("POC file operations reject external reads, traversal rows and sibling-prefix deletion", async () => {
   await withTempRoot("dsh-purge-r17-poc-", async (root) => {
-    const db = new DatabaseSync(":memory:");
-    const store = new PocStore(root, db);
+    const store = new RedteamStore(root);
     const failures = [];
     try {
-      db.exec(VALID_POC_SCHEMA);
-      try { db.exec(POC_FTS_DDL); } catch { /* the private index is optional on builds without FTS5 */ }
+      const db = store.kb();
       const pocs = store.pocsDirOf();
-      mkdirSync(pocs, { recursive: true });
       const secret = "ROUND17_OUTSIDE_SECRET_DO_NOT_IMPORT";
       const outside = join(root, "outside-round17.txt");
       writeFileSync(outside, secret, "utf8");
@@ -499,7 +475,6 @@ test("POC file operations reject external reads, traversal rows and sibling-pref
       assert.equal(existsSync(join(pocs, "round17-inside")), false);
     } finally {
       store.close();
-      db.close();
     }
   });
 });
