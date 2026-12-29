@@ -25,15 +25,16 @@ DSH Purge MST is currently a **private preview**. This roadmap separates what th
 
 - [x] Exercise `GET`/`POST /dsh-purge/unlocked` through a live owner-authenticated host session on Windows `rc.2`, including malformed, oversized, stale, anonymous, and cross-origin requests ([scope and host-boundary caveat](docs/LIVE_HOST_ACCEPTANCE.md)).
 - [x] Run a disposable-profile acceptance test of enable, graceful restart/reconcile, drift, disable, and snapshot restoration against Windows DSH `0.3.0-rc.2`. Crash injection, model/provider evaluation, and browser rendering were not part of this run.
-- [ ] Add a dedicated visual Unlocked Mode switch with state/restart feedback and confirm it cannot fight the tuning editors.
-- [ ] Review and implement the adapted [settings control design](docs/UI_DESIGN.md), including the backend `409` explanation in legacy controls.
+- [x] Add a separate, owner-authenticated visual Unlocked Mode control with confirmed Off/On/with-changes/restart-needed/unavailable states and safe rollback wording. A [real browser acceptance run](docs/UNLOCKED_MODE_UI.md) covers Off, Active, a competing-write conflict, and restore on Windows Edge; live partial/restart states and assistive-technology testing remain open.
+- [ ] Integrate a switch and drift/restart feedback into the inherited prebuilt client, implement the adapted [settings control design](docs/UI_DESIGN.md) there, and add the dedicated backend `409` explanation to its legacy tuning controls. The standalone control uses the serialized mode API; it does not edit tuning directly or modify the prebuilt client.
 - [ ] Produce a controlled, non-synthetic evaluation of refusal quality, false positives, correctness, retention, and cost against the legacy configuration; keep raw transcripts private.
 - [x] Run the full check suite on a clean clone from the published private remote (`b3835ad`, local verification recorded 2026-12-29).
 - [ ] Enable branch protection and required CI checks.
 - [ ] Enable private vulnerability reporting and any available secret scanning.
 - [x] Add real archive-level fixtures for valid and tampered packed/unpacked files, stale official-sidecar fallback, and undeclared staged or sidecar entries.
 - [ ] Record a live-host matrix for supported DSH builds on Windows and at least one secondary platform.
-- [ ] Exercise apply, version drift, and rollback on disposable profiles.
+- [x] Exercise the Unlocked Mode enable, controlled drift repair, and disable/rollback path on a disposable Windows `rc.2` profile ([live-host record](docs/LIVE_HOST_ACCEPTANCE.md)).
+- [ ] Exercise the inherited host apply and general version-drift stamp/rollback paths on disposable profiles.
 - [ ] Review inherited update/installer code and document which parts are not maintained by this fork.
 - [ ] Render-test the README banner and Mermaid diagrams on GitHub.
 - [ ] Decide the first public version and release notes.

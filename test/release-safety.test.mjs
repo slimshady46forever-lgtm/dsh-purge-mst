@@ -51,7 +51,8 @@ test("curated source contains no live credential-shaped values or personal works
   const curated = [
     "README.md", "SECURITY.md", "SUPPORT.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "NOTICE.md", "CHANGELOG.md", "ROADMAP.md",
     "docs/SECURITY_MODEL.md", "docs/ARCHITECTURE.md", "docs/FORK_NOTES.md", "docs/DEVELOPMENT.md", "docs/TESTING.md", "docs/RELEASE.md",
-    "docs/UNLOCKED_MODE.md", "docs/OPERATOR_RUNBOOK.md", "docs/UI_DESIGN.md", "docs/LIVE_HOST_ACCEPTANCE.md",
+    "docs/UNLOCKED_MODE.md", "docs/OPERATOR_RUNBOOK.md", "docs/UI_DESIGN.md", "docs/LIVE_HOST_ACCEPTANCE.md", "docs/UNLOCKED_MODE_UI.md",
+    "lib/unlocked-ui.js", "lib/unlocked-ui/index.html", "lib/unlocked-ui/app.js", "lib/unlocked-ui/app.css", "test/unlocked-ui.test.mjs",
     "scripts/validate-fork.mjs", "scripts/check-syntax.mjs", "scripts/pack-local.mjs",
     "test/repository.test.mjs", "test/local-patches.test.mjs", "test/release-safety.test.mjs", "test/asar-fixtures.test.mjs",
   ];

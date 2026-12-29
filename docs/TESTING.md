@@ -12,6 +12,8 @@ The automated suite in this repository establishes the first two. It does **not*
 
 A separate, scoped live-host smoke test on Windows with DSH `0.3.0-rc.2` is recorded in [Live-host acceptance](LIVE_HOST_ACCEPTANCE.md). It covers the Unlocked Mode owner routes and tuning lifecycle in a disposable profile; it does not turn the automated suite into a full compatibility or real-model evaluation.
 
+The separate [control panel verification record](UNLOCKED_MODE_UI.md) covers the shipped owner-authenticated page and a scoped headless Edge run against a disposable `rc.2` host. It is likewise supplementary evidence, not part of the isolated `npm run check` suite and not a complete browser or assistive-technology audit.
+
 ## Automated suite
 
 ### Repository checks — `npm run validate`
@@ -104,6 +106,7 @@ These use Node's built-in test runner and temporary directories only. They do no
 | `test/unlocked-http.test.mjs` | Real HTTP requests against the extracted handler and the exported route installer with a fake Cordis host: enable/read/disable round trip, malformed, wrong-type and oversized bodies, unsupported methods, sanitized state failures, host-origin and owner admission, child-context trusted hosts, and teardown. |
 | `test/unlocked-concurrency.test.mjs` | Revisions and ABA rejection, drift-era token invalidation, nested-writer exclusion, simultaneous HTTP enables with one winner, held-lock busy responses, and the legacy-edit versus activation race. |
 | `test/unlocked-journal.test.mjs` | Failure injection after each journal/state/tuning/cleanup boundary for enable, disable, and repair; state-first disable and roll-forward to exact after-images; recovery through status, legacy reads and writes, and the guard; absent prior tuning; external target drift fails closed; malformed or hard-linked journals are retained; POSIX symlink target remains a symlink; normal enable and disable retain metadata-only tuning audit rows. The engine-level symlink case is skipped on Windows where the test fixture cannot create it. |
+| `test/unlocked-ui.test.mjs` | Extracted assets served through real Node HTTP and the exported route installer with a fake host: strict headers and CSP, GET-only methods, owner/guest/cross-origin admission, fixed asset allow-list, absence of active-content sinks, privacy projection, all status mappings, no optimistic toggling, one explicit-revision POST after dialog confirmation, unknown timeout outcomes, stale-conflict review without replay, bounded busy cooldown plus fresh read, malformed/failed reads, late-reply disposal, preserved background feedback, and one announcement channel for errors. Browser layout and real host composition are covered separately below. |
 | `test/settings-http.test.mjs` | Pure Boost patch validation; installed-route owner/guest admission; explicit single-value or same-family tuning edits; malformed, ambiguous, non-JSON and oversized requests; no drift while Unlocked Mode is enabled; restoration of legacy control after disable; fixed error shapes without paths or parser text. |
 
 The synthetic scorecard run is a deterministic scorer test:
@@ -114,7 +117,7 @@ npm run eval:unlocked -- eval/unlocked/sample.synthetic.jsonl --format markdown
 
 It must be described as **synthetic fixture verification**, never as a real-model benchmark. The full preset state machine and acceptance boundaries are in [Unlocked Mode](UNLOCKED_MODE.md); the observation schema is in [the evaluation guide](../eval/unlocked/README.md).
 
-The HTTP tests execute actual Node.js request/response parsing and the plugin's exported `installWebServer` composition. The host object, authenticated principal, and temporary `DSH_HOME` are controlled fixtures. A green result proves the request contracts and fail-closed wrapper composition under those fixtures; it does not prove that a live DSH owner session, reverse proxy, or desktop/web launcher supplies the same connection shape. The prebuilt settings UI is not rewritten or exercised by these tests: while Unlocked Mode is active its legacy `/boost` edits receive a typed conflict, which the current client may present only as a generic failure. Keep the live lifecycle, visual editor, and local-API rows below open until exercised on a disposable profile.
+The HTTP tests execute actual Node.js request/response parsing and the plugin's exported `installWebServer` composition. The host object, authenticated principal, and temporary `DSH_HOME` are controlled fixtures. A green result proves the request contracts and fail-closed wrapper composition under those fixtures; it does not prove that a live DSH owner session, reverse proxy, or desktop/web launcher supplies the same connection shape. The prebuilt settings UI is not rewritten or exercised by these tests: while Unlocked Mode is active its legacy `/boost` edits receive a typed conflict, which the current client may still present only as a generic failure. The shipped standalone control page is tested separately; its real Edge evidence is recorded in [the control panel guide](UNLOCKED_MODE_UI.md).
 
 ## What is deliberately not executed by `npm run check`
 
@@ -122,7 +125,7 @@ The HTTP tests execute actual Node.js request/response parsing and the plugin's 
 - No inherited installer, diagnostic, prompt embed, or red-team script in `scripts/`/`bin/` is invoked.
 - No real DSH profile, local bridge, registry, or external service is contacted.
 - No Electron application is launched to build or validate a live ASAR fixture.
-- No browser rendering test is performed for the prebuilt `client.js`.
+- No browser rendering test is performed for the inherited prebuilt `client.js`. The standalone control page has separate scoped Edge evidence in [the control panel guide](UNLOCKED_MODE_UI.md); `npm run check` itself does not launch a browser.
 - No model provider is called by the new Unlocked Mode tests or scorecard, and no live-host route is invoked. The manual disposable-profile run is documented separately in [Live-host acceptance](LIVE_HOST_ACCEPTANCE.md).
 - Journal tests simulate failures with controlled hooks before and after individual durable writes. They do not cut power, corrupt a live filesystem, or establish hardware durability; the POSIX symlink fixture is not exercised on Windows.
 
@@ -144,6 +147,7 @@ Before a public release, run and record the following in a disposable environmen
 | Drill opt-in | Disabled by default; stored data remains profile-local |
 | Unlocked Mode lifecycle | Preset snapshot retained, graceful restart reconciliation, drift detection and stale-token rejection, repair, disable with original tuning restored. **Windows `rc.2` observed 2026-12-29;** other builds/platforms and crash recovery remain open. |
 | Unlocked Mode local API | **Windows `rc.2` observed 2026-12-29:** owner GET/POST, invalid media/body/revision, oversized body, stale-token conflicts, graceful-restart read, and restoration. The live outer host rejected anonymous and cross-origin requests; dedicated plugin admission remains fixture-tested. Browser UI and other builds/platforms remain open. |
+| Unlocked Mode standalone control page | **Windows `rc.2` observed 2026-12-29 in headless Edge:** owner-authenticated load, confirmed Off/Active, keyboard-safe dialog, real competing-write conflict reviewed without replay, restore, light/dark,320-pixel plus enlarged text, RTL, reduced motion, and forced colors. Live partial/restart/busy/timeout states, screen-reader software, other browsers/platforms, and the inherited client remain open. |
 
 For each run, store the commit, host version, operating system, command or UI steps, observed result, rollback result, and reviewer. Do not attach personal profile data.
 
@@ -157,4 +161,4 @@ Result: passed locally on Node.js <version>, <OS>
 Live host: not exercised
 ```
 
-If a live test was run, name the disposable fixture and rollback outcome. Never write "fully tested" when only static/source checks passed. The scoped 2026-12-29 run is recorded in [Live-host acceptance](LIVE_HOST_ACCEPTANCE.md); it did not invoke a model, exercise the visual panel, or cover another platform.
+If a live test was run, name the disposable fixture and rollback outcome. Never write "fully tested" when only static/source checks passed. The scoped 2026-12-29 API run is recorded in [Live-host acceptance](LIVE_HOST_ACCEPTANCE.md); it did not invoke a model, exercise the then-unshipped panel, or cover another platform. The separate [control panel run](UNLOCKED_MODE_UI.md) exercised the shipped standalone page in Edge on Windows only; it also invoked no model and did not test the inherited prebuilt client or assistive-technology software.

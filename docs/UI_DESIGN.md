@@ -1,6 +1,6 @@
 # Settings control design for a future Unlocked Mode switch
 
-> **Status:** design proposal only. The prebuilt `client.js` in this private preview does not yet render this card. No browser or assistive-technology acceptance run has been performed.
+> **Status:** design proposal for the inherited client. The prebuilt `client.js` in this private preview does not render this card. The fork now ships a separate owner-authenticated [control panel](UNLOCKED_MODE_UI.md) instead; its scoped browser evidence does not certify this proposed embedded layout or a manual assistive-technology audit. Integrating this card into the inherited client and explaining backend conflicts in its tuning editors remain open.
 
 Claude Duet produced an accessibility-focused draft in a scoped chat on 2026-12-29 from a written brief. It did not inspect this repository or run the application. The maintainer adapted the draft to the actual owner API described in [Unlocked Mode](UNLOCKED_MODE.md), rejected assumptions that do not hold here, and added the backend conflict contract in [the operator runbook](OPERATOR_RUNBOOK.md). The draft is not a substitute for implementation review or user testing.
 

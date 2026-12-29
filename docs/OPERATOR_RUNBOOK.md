@@ -2,7 +2,7 @@
 
 This is the recovery, access, and measurement checklist for **Unlocked Mode v1 as implemented in this repository**. It is not a model-behavior guarantee or a security boundary. For the preset values and request schema, see the [Unlocked Mode reference](UNLOCKED_MODE.md).
 
-> **Scope:** v1 has a local API and runtime hooks, not a dedicated visual switch. A successful toggle changes the preset; it does not prove answer quality, latency, or cost improved.
+> **Scope:** v1 has a local API, runtime hooks, and a separate owner-authenticated control page at `/dsh-purge/unlocked/ui`; the inherited prebuilt client is not modified. A successful toggle changes the preset; it does not prove answer quality, latency, or cost improved. See [the control panel guide](UNLOCKED_MODE_UI.md) for its browser behavior and scoped evidence.
 
 The operator-experience outline was contributed by Claude Duet on 2026-12-29 as a draft for a refusal-retry-free settings surface. That draft did not inspect the repository, assumed a different route, and explicitly excluded the current preset. The procedures below were independently adapted to the actual v1 implementation; the original draft is not included as project guidance.
 
@@ -51,7 +51,7 @@ require response.status == 200 and response.body.ok == true
 status = response.body
 ```
 
-The response is flat: `{ ok, schema, preset, status, enabled, tuningActive, mismatchedTuning, snapshotPresent, activatedAt, correctionLimit, layers, attached, revision }`. It does not contain tuning text or the snapshot. `revision` is an opaque optimistic-concurrency value, not a credential; every mutation must send the revision on which its intent was based. The route is owner-protected and honours trusted hosts from the injected host connection; do not weaken those checks to troubleshoot.
+The response is flat: `{ ok, schema, preset, profile, status, enabled, tuningActive, mismatchedTuning, snapshotPresent, activatedAt, correctionLimit, layers, attached, revision }`. It does not contain tuning text or the snapshot. `revision` is an opaque optimistic-concurrency value, not a credential; every mutation must send the revision on which its intent was based. The route is owner-protected and honours trusted hosts from the injected host connection; do not weaken those checks to troubleshoot.
 
 | Observed | Meaning | Operator response |
 |---|---|---|
@@ -74,7 +74,7 @@ While Unlocked Mode is enabled, a valid request to the Boost or legacy tuning AP
 
 Supported mode, Boost, and tuning writers share one cooperative maintenance lock for the resolved profile, including separate processes using the same home. An optional `expectedRevision` on a legacy Boost or tuning edit makes that write conditional. Direct filesystem edits, or profiles that reach the same files through different symlink paths, are outside the lock and can still create drift; the next `/dsh-purge/unlocked` read reports `partial`, and explicit re-enable or startup reconciliation repairs it without replacing the snapshot. Do not use direct file edits as a workaround for the conflict.
 
-The prebuilt web UI in this private preview still uses the older Boost controls and may show only a generic failure for the typed `409`. It is not yet a dedicated Unlocked Mode switch. Use the owner API in section 3 or the offline recovery steps below when the UI cannot explain the conflict.
+The inherited prebuilt web UI in this private preview still uses the older Boost controls and may show only a generic failure for the typed `409`; it is not changed by this round. The separate same-origin `/dsh-purge/unlocked/ui` page is the shipped dedicated control for the reversible preset. It uses the owner API in section 3 and revisioned mode writes rather than legacy tuning edits. Use that page or the owner API in section 3 when the inherited editor cannot explain the conflict.
 
 ## 3. Enable, confirm, disable, confirm
 
@@ -155,12 +155,12 @@ On POSIX, `wc -c < "$STATE_FILE"` and `ls -l "$STATE_FILE"` provide size and mod
 
 - **False positives:** Refusal heuristics and provider/tool failures are different causes. A tool denial or transport error is not evidence of a model refusal. Keep refusal as its own outcome and review false positives against labelled cases.
 - **Tokens and latency:** Added steering text can cost input tokens on every request. Retried turns can add output tokens, time-to-first-token, and total latency. Compare the same tasks with the preset off and on; record model, host version, turns of context, input/output tokens, latency, and errors. Count each retry; do not report only successful recoveries.
-- **Interpretation:** `npm run eval:unlocked` scores privacy-minimized observations against explicit gates. Its bundled fixture is synthetic and demonstrates arithmetic only. This repository contains no controlled benchmark from a real model. A separate scoped [live-host acceptance run](LIVE_HOST_ACCEPTANCE.md) checked settings and routes without calling a model; it supplies no evidence that real replies improved. Do not present synthetic or route-smoke results as model-performance evidence.
+- **Interpretation:** `npm run eval:unlocked` scores privacy-minimized observations against explicit gates. Its bundled fixture is synthetic and demonstrates arithmetic only. This repository contains no controlled benchmark from a real model. A separate scoped [live-host acceptance run](LIVE_HOST_ACCEPTANCE.md) checked settings and routes without calling a model; a separate [real-browser run](UNLOCKED_MODE_UI.md) checked the standalone control UI against a disposable host, also without invoking a model. Neither supplies evidence that real replies improved. Do not present synthetic, route-smoke, or layout results as model-performance evidence.
 - **Runaway cost:** disable through the owner route and inspect local diagnostics. Successful retries and idle followups share an eight-action per-turn budget in one plugin process under the enabled preset (six stream attempts maximum plus two guard slots if not spent). Restart resets that in-memory budget; it is not a cross-process rate limit. A failure after recovered output has been delivered is propagated, not reported as clean success. An ignored correction or ordinary prose that matches a refusal heuristic can waste a retry; the synthetic tests do not estimate that rate.
 
 ## 6. Disposable-profile acceptance checklist
 
-These are release checks for a maintainer. A scoped Windows `0.3.0-rc.2` smoke run is recorded in [Live-host acceptance](LIVE_HOST_ACCEPTANCE.md); it gives partial evidence for enable, rollback, drift, graceful restart, and request validation only. It did not complete this matrix, and the remaining rows are not claimed as live-tested. Record pass/fail, platform, host and plugin version, and the final state for each.
+These are release checks for a maintainer. A scoped Windows `0.3.0-rc.2` smoke run is recorded in [Live-host acceptance](LIVE_HOST_ACCEPTANCE.md); it gives partial evidence for enable, rollback, drift, graceful restart, and request validation only. The separate [control panel verification](UNLOCKED_MODE_UI.md) adds scoped live Off/Active, keyboard cancellation, competing-write conflict, restore, and responsive/accessibility-mode evidence in Windows Edge; it does not cover every checklist state, screen-reader software, or the inherited client. Neither run completes this matrix, and the remaining rows are not claimed as live-tested. Record pass/fail, platform, host and plugin version, and the final state for each.
 
 | # | Check | Pass condition |
 |---|---|---|

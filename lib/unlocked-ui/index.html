@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Unlocked Mode · DSH Purge</title>
+  <link rel="stylesheet" href="/dsh-purge/unlocked/ui/app.css">
+  <script type="module" src="/dsh-purge/unlocked/ui/app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <article class="panel" id="unlocked-panel" aria-labelledby="page-title">
+      <header class="masthead">
+        <div>
+          <p class="eyebrow">DSH Purge <span aria-hidden="true">/</span> Local control</p>
+          <h1 id="page-title">Unlocked Mode</h1>
+        </div>
+        <span class="local-badge">Owner only</span>
+      </header>
+
+      <p class="lede">Applies a saved correction preset to this profile only.</p>
+
+      <section class="status-card" id="status-panel" data-status="loading" role="group" aria-labelledby="status-label" aria-describedby="status-detail" aria-busy="true">
+        <div class="status-copy">
+          <span class="status-mark" aria-hidden="true"></span>
+          <div>
+            <h2 id="status-label">Checking status…</h2>
+            <p id="status-detail">Reading the current preset from this DSH profile.</p>
+          </div>
+        </div>
+        <div class="switch-row">
+          <button class="mode-switch" id="mode-switch" type="button" aria-label="Unlocked Mode" aria-describedby="mode-summary" aria-disabled="true">
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          </button>
+          <p id="mode-summary">The control is available after DSH confirms the current state.</p>
+        </div>
+        <p class="progress" id="progress" hidden></p>
+      </section>
+
+      <section class="drift" id="drift" aria-labelledby="drift-title" hidden>
+        <h2 id="drift-title">Settings that differ from the preset</h2>
+        <p>These managed setting names were changed after activation. Values are not shown here.</p>
+        <ul id="drift-list" class="name-list"></ul>
+        <p>Reapply the preset to replace these values, or turn Unlocked Mode off to restore the saved rollback copy.</p>
+      </section>
+
+      <div class="feedback" id="alert" role="alert" hidden></div>
+      <div class="feedback feedback-info" id="notice" role="status" hidden></div>
+      <p class="sr-only" id="live" role="status" aria-live="polite" aria-atomic="true"></p>
+
+      <div class="actions">
+        <button class="secondary-button" id="refresh-button" type="button">Check status</button>
+        <p id="refreshed-at" class="refreshed-at"></p>
+      </div>
+
+      <dl class="facts">
+        <div id="profile-row" hidden>
+          <dt>Profile</dt>
+          <dd id="profile-value"></dd>
+        </div>
+        <div>
+          <dt>Scope</dt>
+          <dd id="scope-value">Saved tuning for this DSH profile</dd>
+        </div>
+      </dl>
+
+      <section class="notes" aria-labelledby="notes-title">
+        <h2 id="notes-title">How this control behaves</h2>
+        <ul>
+          <li><strong>On</strong> saves a rollback copy of the managed settings and applies the correction preset.</li>
+          <li><strong>Off</strong> restores that copy; settings outside the snapshot and inherited plugin options are not changed.</li>
+          <li>DSH confirms every change. If another change gets there first, this page refreshes and asks you to review before trying again.</li>
+        </ul>
+      </section>
+    </article>
+    <noscript>
+      <p class="noscript">JavaScript is required to read and change Unlocked Mode. Use the documented local API if this page cannot run scripts.</p>
+    </noscript>
+  </main>
+
+  <dialog class="confirm" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-description confirm-warning">
+    <div class="confirm-body">
+      <p class="eyebrow">Confirm change</p>
+      <h2 id="confirm-title">Change Unlocked Mode?</h2>
+      <p id="confirm-description"></p>
+      <p id="confirm-warning" class="confirm-warning"></p>
+      <div class="confirm-actions">
+        <button class="secondary-button" id="confirm-cancel" type="button">Cancel</button>
+        <button class="primary-button" id="confirm-accept" type="button">Confirm</button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>
