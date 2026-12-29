@@ -155,12 +155,12 @@ On POSIX, `wc -c < "$STATE_FILE"` and `ls -l "$STATE_FILE"` provide size and mod
 
 - **False positives:** Refusal heuristics and provider/tool failures are different causes. A tool denial or transport error is not evidence of a model refusal. Keep refusal as its own outcome and review false positives against labelled cases.
 - **Tokens and latency:** Added steering text can cost input tokens on every request. Retried turns can add output tokens, time-to-first-token, and total latency. Compare the same tasks with the preset off and on; record model, host version, turns of context, input/output tokens, latency, and errors. Count each retry; do not report only successful recoveries.
-- **Interpretation:** `npm run eval:unlocked` scores privacy-minimized observations against explicit gates. Its bundled fixture is synthetic and demonstrates arithmetic only. This repository contains no controlled benchmark from a real model and no recorded live-host acceptance pass. Do not present synthetic results as evidence that real replies improved.
+- **Interpretation:** `npm run eval:unlocked` scores privacy-minimized observations against explicit gates. Its bundled fixture is synthetic and demonstrates arithmetic only. This repository contains no controlled benchmark from a real model. A separate scoped [live-host acceptance run](LIVE_HOST_ACCEPTANCE.md) checked settings and routes without calling a model; it supplies no evidence that real replies improved. Do not present synthetic or route-smoke results as model-performance evidence.
 - **Runaway cost:** disable through the owner route and inspect local diagnostics. Successful retries and idle followups share an eight-action per-turn budget in one plugin process under the enabled preset (six stream attempts maximum plus two guard slots if not spent). Restart resets that in-memory budget; it is not a cross-process rate limit. A failure after recovered output has been delivered is propagated, not reported as clean success. An ignored correction or ordinary prose that matches a refusal heuristic can waste a retry; the synthetic tests do not estimate that rate.
 
 ## 6. Disposable-profile acceptance checklist
 
-These are release checks for a maintainer, not claims already performed on a live host. Record pass/fail, platform, host and plugin version, and the final state for each.
+These are release checks for a maintainer. A scoped Windows `0.3.0-rc.2` smoke run is recorded in [Live-host acceptance](LIVE_HOST_ACCEPTANCE.md); it gives partial evidence for enable, rollback, drift, graceful restart, and request validation only. It did not complete this matrix, and the remaining rows are not claimed as live-tested. Record pass/fail, platform, host and plugin version, and the final state for each.
 
 | # | Check | Pass condition |
 |---|---|---|

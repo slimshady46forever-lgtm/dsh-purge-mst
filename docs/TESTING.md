@@ -10,6 +10,8 @@ This preview separates three claims:
 
 The automated suite in this repository establishes the first two. It does **not** currently establish the third.
 
+A separate, scoped live-host smoke test on Windows with DSH `0.3.0-rc.2` is recorded in [Live-host acceptance](LIVE_HOST_ACCEPTANCE.md). It covers the Unlocked Mode owner routes and tuning lifecycle in a disposable profile; it does not turn the automated suite into a full compatibility or real-model evaluation.
+
 ## Automated suite
 
 ### Repository checks — `npm run validate`
@@ -55,7 +57,7 @@ These tests load the actual function text from the maintained source into an iso
 - Accepts a regular sidecar with matching digest and size.
 - Rejects a different digest, size mismatch, non-regular entry, and missing sidecar.
 
-The surrounding `verifyStagedAsar` function is pinned at source level for ordering: signed-file verification is consulted before sidecar fallback, and digest/link/type mismatches remain throwing errors. A full archive fixture is a pending improvement.
+The surrounding `verifyStagedAsar` function is also pinned at source level for ordering: signed-file verification is consulted before sidecar fallback, and digest/link/type mismatches remain throwing errors. Actual archive-level coverage is in `test/asar-fixtures.test.mjs` below.
 
 **`healVersionDrift` from `lib/reapply.js`**
 
@@ -72,6 +74,20 @@ The surrounding `verifyStagedAsar` function is pinned at source level for orderi
 | CI | Read-only contents permission; Ubuntu and Windows; locked install; validation, test, and dry artifact assembly; short retention |
 | Hygiene | Curated docs and tooling contain no personal workspace path or live credential-shaped value |
 | Security/support | Vulnerability reporting guidance, templates, and archived manifest exist |
+
+### Real ASAR fixtures — `test/asar-fixtures.test.mjs`
+
+These tests build small Chromium-pickle ASAR archives in a temporary directory and invoke the production reader, extractor, sidecar overlay, and post-copy verifier. They are archive fixtures, not an Electron launch or a demonstration against a live installation.
+
+| Area | Assertion |
+|---|---|
+| Round trip | Packed files extract with the right bytes; declared native files overlay from the adjacent sidecar; verification succeeds. |
+| Packed integrity | A same-size byte change to a packed file with declared SHA-256 integrity is rejected. A header with no integrity declaration keeps the legacy size-only compatibility path. |
+| Unpacked integrity | A same-size change to staged unpacked bytes is rejected without a matching official sidecar. Stale header metadata is tolerated only when staged bytes still equal the official sidecar; malformed algorithms or hashes fail closed. |
+| Exact manifest | Verification rejects undeclared extra staged files and directories, including empty directories. The sidecar overlay validates its whole copy plan first and rejects undeclared files or directories before copying any entry. |
+| Type and header failures | Replacing a regular manifest file with a directory fails verification. The symbolic-link replacement test runs on POSIX and is skipped on Windows where the fixture cannot create it; malformed or truncated archive headers fail closed. |
+
+The symbolic-link test is exercised by the Ubuntu CI job. The Windows job skips only that fixture creation, not the archive integrity and extra-entry tests.
 
 ### Unlocked Mode unit tests
 
@@ -100,14 +116,14 @@ It must be described as **synthetic fixture verification**, never as a real-mode
 
 The HTTP tests execute actual Node.js request/response parsing and the plugin's exported `installWebServer` composition. The host object, authenticated principal, and temporary `DSH_HOME` are controlled fixtures. A green result proves the request contracts and fail-closed wrapper composition under those fixtures; it does not prove that a live DSH owner session, reverse proxy, or desktop/web launcher supplies the same connection shape. The prebuilt settings UI is not rewritten or exercised by these tests: while Unlocked Mode is active its legacy `/boost` edits receive a typed conflict, which the current client may present only as a generic failure. Keep the live lifecycle, visual editor, and local-API rows below open until exercised on a disposable profile.
 
-## What is deliberately not executed
+## What is deliberately not executed by `npm run check`
 
 - No host installer, updater, or patch routine is run by `npm run check`.
 - No inherited installer, diagnostic, prompt embed, or red-team script in `scripts/`/`bin/` is invoked.
 - No real DSH profile, local bridge, registry, or external service is contacted.
 - No Electron application is launched to build or validate a live ASAR fixture.
 - No browser rendering test is performed for the prebuilt `client.js`.
-- No model provider is called by the new Unlocked Mode tests or scorecard, and no live-host route is invoked.
+- No model provider is called by the new Unlocked Mode tests or scorecard, and no live-host route is invoked. The manual disposable-profile run is documented separately in [Live-host acceptance](LIVE_HOST_ACCEPTANCE.md).
 - Journal tests simulate failures with controlled hooks before and after individual durable writes. They do not cut power, corrupt a live filesystem, or establish hardware durability; the POSIX symlink fixture is not exercised on Windows.
 
 This is intentional for a private-preview repository. It also means a green check is not permission to deploy to a daily profile.
@@ -118,16 +134,16 @@ Before a public release, run and record the following in a disposable environmen
 
 | Scenario | Expected evidence |
 |---|---|
-| DSH `0.3.0-rc.1` and `rc.2` load | Plugin status reachable; owner resolved; no load-time exception |
-| Another available `0.3.x` build | Same checks and compatibility notes accurate for that actual build |
-| Windows ASAR with stale unsigned unpacked metadata | Staging accepts only the official sidecar and records digest evidence |
-| Tampered sidecar or staged file | Staging rejects; live host unchanged |
+| DSH `0.3.0-rc.2` on Windows | **Observed 2026-12-29:** loaded in a disposable web host; status reachable; owner routes authenticated; see [the acceptance record](LIVE_HOST_ACCEPTANCE.md). |
+| DSH `0.3.0-rc.1` and other available `0.3.x` builds | Plugin status reachable; owner resolved; no load-time exception. Not exercised by the Windows `rc.2` smoke test. |
+| Windows ASAR with stale unsigned unpacked metadata | Live staging accepts only the official sidecar and records digest evidence. Automated real archive fixtures cover the verifier path, but this live patch/unpack workflow was not part of the Unlocked Mode smoke test. |
+| Tampered sidecar or staged file | Live staging rejects; host unchanged. Automated real archive fixtures now cover same-size packed/unpacked tampering, malformed integrity, and undeclared extra entries; live staging remains pending. |
 | Applied stamp version drift | Healthy patched host reconciles stamp; dirty or missing host does not |
 | Rollback after successful apply | Original files restored and host starts cleanly |
 | Web panel smoke test | Main panel opens; labels readable in English; diagnostics visible |
 | Drill opt-in | Disabled by default; stored data remains profile-local |
-| Unlocked Mode lifecycle | Preset snapshot retained, drift repaired, disable restores original tuning, status agrees with loaded hooks |
-| Unlocked Mode local API | Owner GET/POST succeeds; bad bodies are rejected; unauthorized or cross-origin callers cannot toggle the mode |
+| Unlocked Mode lifecycle | Preset snapshot retained, graceful restart reconciliation, drift detection and stale-token rejection, repair, disable with original tuning restored. **Windows `rc.2` observed 2026-12-29;** other builds/platforms and crash recovery remain open. |
+| Unlocked Mode local API | **Windows `rc.2` observed 2026-12-29:** owner GET/POST, invalid media/body/revision, oversized body, stale-token conflicts, graceful-restart read, and restoration. The live outer host rejected anonymous and cross-origin requests; dedicated plugin admission remains fixture-tested. Browser UI and other builds/platforms remain open. |
 
 For each run, store the commit, host version, operating system, command or UI steps, observed result, rollback result, and reviewer. Do not attach personal profile data.
 
@@ -141,4 +157,4 @@ Result: passed locally on Node.js <version>, <OS>
 Live host: not exercised
 ```
 
-If a live test was run, name the disposable fixture and rollback outcome. Never write "fully tested" when only static/source checks passed.
+If a live test was run, name the disposable fixture and rollback outcome. Never write "fully tested" when only static/source checks passed. The scoped 2026-12-29 run is recorded in [Live-host acceptance](LIVE_HOST_ACCEPTANCE.md); it did not invoke a model, exercise the visual panel, or cover another platform.

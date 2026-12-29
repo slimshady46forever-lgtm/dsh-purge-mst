@@ -18,18 +18,20 @@ DSH Purge MST is currently a **private preview**. This roadmap separates what th
 - [x] Publish an evidence-grounded operator runbook with backup, recovery, rollback limits, and manual acceptance checks.
 - [x] Add request-local `continuity-v2` steering, multilingual abort categories, adaptive streaming/guard strategies, and synthetic budget/boundary tests without claiming measured real-model improvement.
 - [x] Add a redo journal for enable, repair, and disable with state-first commits, verified before/after hashes, cooperating read/write roll-forward, and failure-injection plus fail-closed corruption tests. Live power-loss durability and the host acceptance matrix remain open.
+- [x] Exercise real ASAR extraction, sidecar overlay, and staging verification fixtures for packed/unpacked integrity, malformed declarations, and exact manifest membership. These are Node-hosted archive fixtures, not an Electron launch.
+- [x] Record a scoped Windows DSH `0.3.0-rc.2` disposable-profile smoke test for owner-authenticated Unlocked Mode routes, invalid/stale/oversized requests, graceful restart reconciliation, drift repair, disable, and original-tuning restoration ([evidence](docs/LIVE_HOST_ACCEPTANCE.md)).
 
 ## Before the first public release
 
-- [ ] Exercise `GET`/`POST /dsh-purge/unlocked` through a live owner-authenticated host session, including invalid bodies and unauthorized callers.
-- [ ] Run a disposable-profile acceptance test of enable, restart/reconcile, drift, disable, and snapshot restoration against a real DSH build.
+- [x] Exercise `GET`/`POST /dsh-purge/unlocked` through a live owner-authenticated host session on Windows `rc.2`, including malformed, oversized, stale, anonymous, and cross-origin requests ([scope and host-boundary caveat](docs/LIVE_HOST_ACCEPTANCE.md)).
+- [x] Run a disposable-profile acceptance test of enable, graceful restart/reconcile, drift, disable, and snapshot restoration against Windows DSH `0.3.0-rc.2`. Crash injection, model/provider evaluation, and browser rendering were not part of this run.
 - [ ] Add a dedicated visual Unlocked Mode switch with state/restart feedback and confirm it cannot fight the tuning editors.
 - [ ] Review and implement the adapted [settings control design](docs/UI_DESIGN.md), including the backend `409` explanation in legacy controls.
 - [ ] Produce a controlled, non-synthetic evaluation of refusal quality, false positives, correctness, retention, and cost against the legacy configuration; keep raw transcripts private.
 - [x] Run the full check suite on a clean clone from the published private remote (`b3835ad`, local verification recorded 2026-12-29).
 - [ ] Enable branch protection and required CI checks.
 - [ ] Enable private vulnerability reporting and any available secret scanning.
-- [ ] Add archive-level fixtures for valid and tampered unpacked sidecars.
+- [x] Add real archive-level fixtures for valid and tampered packed/unpacked files, stale official-sidecar fallback, and undeclared staged or sidecar entries.
 - [ ] Record a live-host matrix for supported DSH builds on Windows and at least one secondary platform.
 - [ ] Exercise apply, version drift, and rollback on disposable profiles.
 - [ ] Review inherited update/installer code and document which parts are not maintained by this fork.
