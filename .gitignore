@@ -1,0 +1,40 @@
+# Dependencies and local package output
+node_modules/
+dist/
+*.tgz
+*.tar.gz
+
+# Local DSH profiles, runtime databases, logs, and backups
+.dsh/
+.dshpurge/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.log
+npm-debug.log*
+
+# Secrets and machine-specific configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.asar
+*.asar.bak
+
+# Editors and operating-system metadata
+.idea/
+.vscode/
+.scratch/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local experiments and coverage
+coverage/
+tmp/
+*.tmp
+*.bak

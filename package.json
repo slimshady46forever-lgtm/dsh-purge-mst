@@ -1,0 +1,188 @@
+{
+  "name": "dsh-purge-community",
+  "version": "1.7.33-dsh021-en.5",
+  "description": "Private-preview English localization fork of dsh-purge Community for DeepSeek Harness, with compatibility fixes and preserved upstream attribution.",
+  "type": "module",
+  "private": true,
+  "main": "lib/index.js",
+  "icon": "./icon.png",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": "./client.js",
+    "./redteam": "./lib/redteam/index.js",
+    "./redteam/store": "./lib/redteam/store.js",
+    "./redteam/ui": "./lib/redteam/ui.js",
+    "./redteam/tools": "./lib/redteam/tools.js",
+    "./redteam/offense-kit": "./lib/redteam/offense-kit/index.js",
+    "./redteam/offense-kit/payloads": "./lib/redteam/offense-kit/payloads.js",
+    "./redteam/offense-kit/packets": "./lib/redteam/offense-kit/packets.js",
+    "./package.json": "./package.json",
+    "./presets-plugin": "./lib/presets-plugin.js"
+  },
+  "bin": {
+    "dsh-purge": "bin/dsh-purge.js",
+    "purge-community": "bin/community.js"
+  },
+  "files": [
+    "lib",
+    "bin",
+    "docs",
+    "!docs/preview/next-host",
+    "presets",
+    "skills",
+    "scripts",
+    "client.js",
+    "cordis.patch.yml",
+    "screenshots.json",
+    "locale",
+    "icon.png",
+    "README.md",
+    "LICENSE",
+    "NOTICE.md",
+    "CONTRIBUTORS.md",
+    "lib/default-prompt-inject.md",
+    "lib/refusal-guard.js"
+  ],
+  "scripts": {
+    "embed-prompt": "node scripts/embed-default-prompt.mjs",
+    "diagnose": "node bin/community.js diagnose",
+    "validate": "node scripts/validate-fork.mjs",
+    "check:syntax": "node scripts/check-syntax.mjs",
+    "test": "node --test test/repository.test.mjs test/local-patches.test.mjs test/release-safety.test.mjs",
+    "check": "npm run validate && npm test",
+    "pack:local": "node scripts/pack-local.mjs"
+  },
+  "license": "MIT",
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "purge-community",
+    "prompt-management",
+    "rules",
+    "agent",
+    "backup",
+    "rollback",
+    "compatibility",
+    "armor-break",
+    "jailbreak",
+    "prompt-injection",
+    "unrestricted-mode",
+    "unrestricted",
+    "english",
+    "offense-kit",
+    "nmap",
+    "metasploit",
+    "scapy",
+    "dpi",
+    "packet-capture",
+    "port-scanner"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/slimshady46forever-lgtm/dsh-purge-mst.git"
+  },
+  "homepage": "https://github.com/slimshady46forever-lgtm/dsh-purge-mst#readme",
+  "bugs": {
+    "url": "https://github.com/slimshady46forever-lgtm/dsh-purge-mst/issues"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    },
+    "install": {
+      "preferred": "tarball",
+      "tarball": "file:./dsh-purge-community-1.7.33-dsh021-en.5.tgz",
+      "git": "https://github.com/slimshady46forever-lgtm/dsh-purge-mst.git"
+    },
+    "compatibility": {
+      "dsh": ">=0.2.1-rc.1 <0.4.0",
+      "profiles": [
+        "desktop",
+        "web"
+      ],
+      "dshReleases": {
+        "0.2.1-rc.1": "compatible",
+        "0.2.1-rc.2": "compatible",
+        "0.2.1-rc.3": "compatible",
+        "0.2.1-rc.4": "unknown",
+        "0.2.1-rc.5": "compatible",
+        "0.2.2-alpha.2": "unknown",
+        "0.2.2-rc.1": "compatible",
+        "0.2.2-rc.2": "compatible",
+        "0.2.2-rc.3": "compatible",
+        "0.3.0-rc.1": "compatible",
+        "0.3.0-rc.2": "compatible"
+      }
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dshTarget": "0.2.1-rc.2",
+  "contributors": [
+    "Xiao Yang / YuJunZhiXue (original dsh-purge author)",
+    {
+      "name": "luowang-ui",
+      "url": "https://github.com/luowang-ui"
+    },
+    {
+      "name": "heigit",
+      "url": "https://github.com/heigit"
+    },
+    {
+      "name": "OGHong",
+      "url": "https://github.com/OGHong"
+    },
+    {
+      "name": "loLollipop",
+      "url": "https://github.com/loLollipop"
+    },
+    {
+      "name": "youki258",
+      "url": "https://github.com/youki258"
+    },
+    {
+      "name": "SimonQvQ",
+      "url": "https://github.com/SimonQvQ"
+    }
+  ],
+  "author": {
+    "name": "kingcharleslzy-ai",
+    "url": "https://github.com/kingcharleslzy-ai"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.0.5"
+  },
+  "dshTargets": [
+    "0.2.1-rc.2",
+    "0.2.1-rc.5",
+    "0.3.0-rc.2"
+  ],
+  "upstream": "https://github.com/kingcharleslzy-ai/dsh-purge",
+  "upstreamVersion": "1.7.33",
+  "english": true
+}

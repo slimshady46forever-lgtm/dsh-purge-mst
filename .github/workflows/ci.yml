@@ -1,0 +1,61 @@
+name: Repository checks
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Node ${{ matrix.node }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+        node:
+          - 22
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install locked development dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+
+      - name: Validate manifest, exports, syntax, and documentation
+        run: npm run validate
+
+      - name: Run repository and customization checks
+        run: npm test
+
+      - name: Verify local package contents can be assembled
+        shell: bash
+        run: npm pack --ignore-scripts --pack-destination dist
+
+      - name: Upload unsigned local package for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-package-${{ matrix.os }}-node${{ matrix.node }}
+          path: dist/*.tgz
+          if-no-files-found: error
+          retention-days: 7

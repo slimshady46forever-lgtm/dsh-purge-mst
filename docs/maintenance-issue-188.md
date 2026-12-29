@@ -1,0 +1,11 @@
+# #188 Receiving and inspection records and associated repairs
+
+Acceptance is based on master branch commit `bd4ee2f7`, compared to the released 1.6.88.
+
+- ** #173 . Tauri Desktop Example Identification** Diagnostics check the hosting archive used for the current process, the DSH package statement in the archive and the CLI portal. Read failure retains specific error. On Windows Tauri Desktop 0.31.2, switching and rollbacks were completed with the same core number of two versions, all three stages of which checked the active archive and CLI, and the complete SHA256 after roll-back was consistent with the starting point. The switch is executed by the Tauri desktop.[实测记录](https://github.com/kingcharleslzy-ai/dsh-purge/issues/173#issuecomment-6773521953)
+- ** #174 . New Session Preset** The menu folds the corresponding historical compatibility items when the current subpreset is available. The old session continues to search for presets using saved IDs. The mouse clicks, keyboard arrows and the final selected ID have been validated.[验收记录](https://github.com/kingcharleslzy-ai/dsh-purge/issues/174#issuecomment-6773128702)
+- ** #188   Set Page Repeated Card** In the official DSH 0.2.2-rc.1 "Setting Agent Preset" component, duplicated with a current record and two historical compatible records. 1.6.88 Show three cards, one in #186. Defaults, loading anomalies and missing records for current items are still visible. This restoration has been included in the main branch. The reporter's cut-off does not show a complete ID, and this conclusion corresponds to the re-emerging historical aliases.[问题报告](https://github.com/kingcharleslzy-ai/dsh-purge/issues/188)
+
+## official desktop acceptance range
+
+Mac and Windows 4090, respectively, validated card behaviour in an independent browser environment using their respective official 0.2.2-rc.1 installation packages. The desktop implementer and host package of both platforms are identified through #187. This test covered the identity check and did not perform host writing or repackaging. MacOS sends normal arithmetic requests using official headless CLI, independent profile and official model connections, returning 42. Windows This validation covers desktop packages and preset components.

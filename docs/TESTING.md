@@ -1,0 +1,113 @@
+# Testing and verification
+
+## Verification philosophy
+
+This preview separates three claims:
+
+- **Parsed:** a JavaScript file has valid syntax under the local Node.js binary.
+- **Checked:** repository metadata, source-level invariants, and isolated helper behavior match expectations.
+- **Verified in a live host:** a real DeepSeek Harness profile was patched, observed, and restored successfully.
+
+The automated suite in this repository establishes the first two. It does **not** currently establish the third.
+
+## Automated suite
+
+### Repository checks — `npm run validate`
+
+`scripts/validate-fork.mjs` performs offline validation:
+
+- runtime package name, version, MIT license, private-publication guard, and fork metadata;
+- existence of maintained scripts and required documentation;
+- every declared package export points to an existing file inside the repository;
+- package allowlist still includes runtime files and attribution;
+- archived upstream instructions are under `docs/reference/`, not active at repository root;
+- relative links in curated Markdown resolve locally;
+- `scripts/check-syntax.mjs` can parse all maintained JavaScript modules.
+
+External badge or reference URLs are not fetched during validation.
+
+### Syntax sweep — `npm run check:syntax`
+
+The checker walks `bin/`, `lib/`, `scripts/`, `test/`, and `client.js`, then runs `node --check` on `.js`, `.mjs`, and `.cjs` files. It does not execute modules or scan `.jsw` Windows Script Host launchers as JavaScript. `lib/official-installer-launch.jsw` is intentionally WScript/JScript and is not counted as a JavaScript module.
+
+### Repository tests — `test/repository.test.mjs`
+
+| Area | Assertion |
+|---|---|
+| Identity | Keeps runtime name `dsh-purge-community`, version `1.7.33-dsh021-en.5`, and private flag |
+| Exports | Every recursive export target exists and stays inside the package |
+| Provenance | Upstream packaged docs and original manifest are archived; license and attribution remain |
+| Operator docs | Private-preview warning, independence notice, security link, and release checklist exist |
+| Package surface | Runtime and attribution are included; environment and dependency directories are not allowlisted |
+
+### Local-patch tests — `test/local-patches.test.mjs`
+
+These tests load the actual function text from the maintained source into an isolated VM and provide mocks. The extracted functions are:
+
+**`sessionOwner` from `lib/core.js`**
+
+- Accepts representative `0.3.0-rc.1`, `0.3.0-rc.2`, later candidates, stable patch versions, and prereleases.
+- Resolves to the sibling owner's `lib/index.js`.
+- Returns the original path for `0.2.x`, `0.4.x`, `1.x`, partial/non-string versions, spoofed package names, malformed JSON, and missing metadata.
+
+**`matchesUnpackedSource` from `lib/extract-asar.js`**
+
+- Accepts a regular sidecar with matching digest and size.
+- Rejects a different digest, size mismatch, non-regular entry, and missing sidecar.
+
+The surrounding `verifyStagedAsar` function is pinned at source level for ordering: signed-file verification is consulted before sidecar fallback, and digest/link/type mismatches remain throwing errors. A full archive fixture is a pending improvement.
+
+**`healVersionDrift` from `lib/reapply.js`**
+
+- Rewrites the applied stamp to installed revision after a confirmed clean host.
+- Falls back to the old stamp SHA when installed revision is unavailable.
+- Writes nothing when versions match, stamp is absent, host probe is false, or host probe throws.
+
+### Release-safety tests — `test/release-safety.test.mjs`
+
+| Area | Assertion |
+|---|---|
+| Publication | Package stays private; no automatic publish script; local pack is unsigned and script-disabled |
+| Ignore policy | Dependency, package, environment, archive, database, log, and coverage artifacts are ignored |
+| CI | Read-only contents permission; Ubuntu and Windows; locked install; validation, test, and dry artifact assembly; short retention |
+| Hygiene | Curated docs and tooling contain no personal workspace path or live credential-shaped value |
+| Security/support | Vulnerability reporting guidance, templates, and archived manifest exist |
+
+## What is deliberately not executed
+
+- No host installer, updater, or patch routine is run by `npm run check`.
+- No inherited installer, diagnostic, prompt embed, or red-team script in `scripts/`/`bin/` is invoked.
+- No real DSH profile, local bridge, registry, or external service is contacted.
+- No Electron application is launched to build or validate a live ASAR fixture.
+- No browser rendering test is performed for the prebuilt `client.js`.
+
+This is intentional for a private-preview repository. It also means a green check is not permission to deploy to a daily profile.
+
+## Pending platform and host verification
+
+Before a public release, run and record the following in a disposable environment:
+
+| Scenario | Expected evidence |
+|---|---|
+| DSH `0.3.0-rc.1` and `rc.2` load | Plugin status reachable; owner resolved; no load-time exception |
+| Another available `0.3.x` build | Same checks and compatibility notes accurate for that actual build |
+| Windows ASAR with stale unsigned unpacked metadata | Staging accepts only the official sidecar and records digest evidence |
+| Tampered sidecar or staged file | Staging rejects; live host unchanged |
+| Applied stamp version drift | Healthy patched host reconciles stamp; dirty or missing host does not |
+| Rollback after successful apply | Original files restored and host starts cleanly |
+| Web panel smoke test | Main panel opens; labels readable in English; diagnostics visible |
+| Drill opt-in | Disabled by default; stored data remains profile-local |
+
+For each run, store the commit, host version, operating system, command or UI steps, observed result, rollback result, and reviewer. Do not attach personal profile data.
+
+## Reporting results
+
+A pull request should say exactly:
+
+```text
+Executed: npm ci --ignore-scripts; npm run check
+Result: passed locally on Node.js <version>, <OS>
+Live host: not exercised
+```
+
+If a live test was run, name the disposable fixture and rollback outcome. Never write "fully tested" when only static/source checks passed.

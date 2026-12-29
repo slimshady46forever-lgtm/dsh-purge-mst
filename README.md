@@ -1,0 +1,191 @@
+<p align="center">
+  <img src="assets/brand-banner.svg" alt="DSH Purge MST — English fork. Host control, made visible and reversible." width="100%">
+</p>
+
+<p align="center">
+  <img alt="Release status: private preview" src="https://img.shields.io/badge/status-private_preview-f59e0b?style=flat-square">
+  <img alt="Package: 1.7.33-dsh021-en.5" src="https://img.shields.io/badge/package-1.7.33--dsh021--en.5-0ea5e9?style=flat-square">
+  <img alt="Runtime: Node.js 18 or newer" src="https://img.shields.io/badge/runtime-Node.js_%3E%3D18-339933?style=flat-square">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square">
+</p>
+
+<h1 align="center">dsh-purge-mst</h1>
+
+<p align="center">
+  <strong>An independent, English-localized DeepSeek Harness community fork.</strong><br>
+  Clearer operator surfaces, compatibility fixes, and an auditable release path.
+</p>
+
+> [!IMPORTANT]
+> **Private preview.** This repository is being prepared for a future public source release. It is not a public release channel, and no npm package, signed archive, or hosted installer is published from this line yet.
+>
+> DSH Purge MST is an independent fork of the packaged **dsh-purge Community 1.7.33** source. It is not affiliated with or endorsed by DeepSeek, the upstream author, or third-party Drill ecosystem projects. All names and marks remain the property of their respective owners.
+
+## Overview
+
+**DSH Purge MST** packages the operational and customization layer used alongside a local [DeepSeek Harness](https://github.com/deepseek-ai) installation. It is built for people who want a clearer English interface without discarding the upstream plugin architecture, patch history, or community attribution.
+
+This line preserves the package's host-patch lifecycle: a change is prepared, a backup boundary is established, the host is updated, and the resulting state can be inspected or rolled back. It also preserves the broader community toolset for prompt profiles, session controls, reusable presets, and the optional Drill workbench.
+
+The fork is intentionally small at the runtime level. Most of the work in this repository is about making the inherited product **easier to understand, safer to ship, and more honest about what is and is not verified**.
+
+### At a glance
+
+| | |
+|---|---|
+| **Runtime package** | `dsh-purge-community` |
+| **Fork version** | `1.7.33-dsh021-en.5` — base release plus the local English customization line |
+| **Primary host** | DeepSeek Harness with a compatible Cordis plugin loader |
+| **Runtime requirement** | Node.js 18 or newer; repository CI uses Node.js 22 |
+| **Supported source tooling** | Desktop and WebUI-facing plugin surfaces; custom compatibility paths are best-effort |
+| **Release state** | Private preview; repository source checks only |
+| **License** | [MIT](LICENSE) |
+
+## What the fork changes
+
+The custom source snapshot differs from the packaged upstream baseline in four substantive areas. The original files remain in this repository, so every delta is reviewable.
+
+| Area | Fork behavior | Why it matters |
+|---|---|---|
+| **English operator copy** | The inherited Chinese documentation, panel labels, and selected runtime messages were localized for this line. | Operators can read controls, warnings, and recovery hints in the same language as the rest of their toolchain. |
+| **DeepSeek `0.3.x` ownership** | `lib/core.js` recognizes the sibling owner package for every `0.3.x` host release rather than requiring one pinned version. | A patch should continue to find the right plugin surface across maintainer and release-candidate updates. |
+| **Electron ASAR verification** | `lib/extract-asar.js` can accept a staged native file when it matches the official `.asar.unpacked` sidecar byte-for-byte, even if an unsigned archive header is stale. | Some official Electron builds ship stale metadata for unpacked native files; the fallback allows the package to be staged without weakening comparison against the trusted sidecar. |
+| **Applied-version drift repair** | `lib/reapply.js` reconciles an older applied-version stamp only after confirming that the host still contains the applied patches. | A plugin update should not present stale state when the host itself is already healthy. |
+
+These changes are exercised by source-level customization checks. They have not been validated against every DeepSeek Harness build in this repository. See [Fork notes](docs/FORK_NOTES.md) for the exact boundaries and follow-up work.
+
+## Capabilities
+
+### Host lifecycle and safety visibility
+
+- Inspect host compatibility and installation state from the plugin surface.
+- Apply, reapply, and restore managed host patches through the inherited backup flow.
+- Keep applied state and recovery information adjacent to the installation.
+- Fail closed on invalid ASAR digests, unexpected entry types, or incomplete staging.
+
+### Operator experience
+
+- English labels, explanations, and recovery messages across the community panel.
+- A single workbench for profiles, prompts, rules, presets, and session-level controls.
+- Local-first state: runtime data belongs in the operator's DSH profile, not in this repository.
+- Static diagnostics that point to the failing surface instead of treating a successful load as proof of correctness.
+
+### Community modules
+
+- **Presets:** reusable prompt, style, and workflow building blocks.
+- **Drill:** a local workbench for structured operational presets, saved runs, and evidence notes. It is opt-in and remains a separate package export.
+- **WebUI bridge:** optional local panel and API surfaces for browser-facing use.
+- **Compatibility and diagnostics:** helper paths for host detection, patch staging, and recovery.
+
+Feature availability depends on the host build, installed dependencies, and selected profile. The package manifest is the authoritative list of exports; the inherited source remains the authority for individual feature behavior.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    DSH["DeepSeek Harness<br>Desktop / Web profile"] --> LOADER["Cordis plugin loader<br>cordis.patch.yml"]
+    LOADER --> CORE["Main plugin<br>lib/index.js"]
+    LOADER --> REDTEAM["Drill server<br>lib/redteam/index.js"]
+    LOADER --> PRESETS["Preset surfaces<br>lib/presets-plugin.js"]
+
+    CORE --> HOST["Host compatibility and<br>managed patch lifecycle"]
+    HOST --> BACKUP[("Profile-local<br>backup and applied state")]
+
+    UI["Operator panel<br>client.js"] -->|"local host bridge"| CORE
+    CORE <--> REDTEAM
+    REDTEAM --> EVIDENCE[("Profile-local<br>Drill state")]
+    REDTEAM --> BRIDGE["Optional local HTTP bridge"]
+    PRESETS --> CORE
+```
+
+The plugin does not maintain a separate cloud control plane. Host mutation, patch backups, prompt material, and Drill records are designed to stay local to the DSH profile. Read the [architecture guide](docs/ARCHITECTURE.md) and [security model](docs/SECURITY_MODEL.md) before operating it on a shared or production machine.
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| [`bin/`](bin/) | Maintained command entrypoints inherited from the packaging line |
+| [`lib/`](lib/) | Runtime plugin, patch staging, reapply, presets, Drill, and WebUI modules |
+| [`scripts/`](scripts/) | Prompt embedding and repository maintenance scripts |
+| [`docs/`](docs/) | Maintainer guides, architecture notes, provenance, and release process |
+| [`docs/reference/`](docs/reference/) | Archived upstream-packaged documentation and provenance, preserved for comparison |
+| [`assets/`](assets/) | Repository-owned visual assets; not runtime payload |
+| [`test/`](test/) | Node.js built-in tests for repository structure, local deltas, and release safety |
+| [`.github/`](.github/) | CI, dependency updates, and contribution templates |
+
+> The reference documents under `docs/reference/` are archived source material from the packaged upstream release. Additional inherited upstream guides and runtime-served detail pages also remain under `docs/` for package compatibility. Those historical files are not the maintained operator guide for this fork; the curated entry points are the root guides and the architecture, fork, development, testing, release, and security documents linked from this page.
+
+## Getting started
+
+### Requirements
+
+- Git
+- Node.js 18 or newer; Node.js 22 is the CI baseline
+- npm with lockfile support
+- A compatible DeepSeek Harness profile only when you intend to exercise host-facing behavior
+
+### Validate the repository
+
+These commands inspect and package the source. **They do not install or patch a running DSH instance.**
+
+```bash
+git clone https://github.com/slimshady46forever-lgtm/dsh-purge-mst.git
+cd dsh-purge-mst
+npm ci --ignore-scripts
+npm run check
+npm run pack:local
+```
+
+`npm run validate` checks the manifest, exported files, JavaScript syntax, and documentation links. `npm test` runs the Node.js test suite. `npm run pack:local` writes an installable tarball to `dist/` without publishing it.
+
+For controlled testing, use a disposable DSH profile and a compatible host version. Back up the profile before enabling host-facing operations. The exact host integration steps are version-dependent and will be documented with the first supported test matrix in [Development](docs/DEVELOPMENT.md).
+
+### Preview the plugin in a test profile
+
+1. Read [Security model](docs/SECURITY_MODEL.md).
+2. Start from a backed-up, non-production DSH profile.
+3. Install only a tarball produced from a commit you reviewed.
+4. Exercise status, inspection, and patch operations one at a time.
+5. Verify rollback before treating the installation as ready.
+
+## Quality gates
+
+Every change to `main` is expected to pass the same checks locally and in GitHub Actions:
+
+- **Manifest and exports:** required runtime files exist and declared public exports resolve.
+- **Syntax:** every maintained JavaScript module parses under the supported Node.js baseline.
+- **Local customization checks:** the `0.3.x` owner rule, ASAR sidecar fallback, and applied-stamp repair remain present and fail closed on their documented negative cases.
+- **Release safety:** private-publish protection, CI configuration, ignored runtime artifacts, and repository hygiene stay intact.
+- **Documentation:** local links resolve and the curated entry points remain present.
+
+The inherited tarball was a packaged runtime snapshot, not a complete upstream monorepo with its development dependencies and full test matrix. Static repository checks are necessary here, but they are not a substitute for live host regression testing. Release gates and known gaps are tracked in [Testing](docs/TESTING.md) and [Roadmap](ROADMAP.md).
+
+## Security
+
+DSH Purge can inspect and modify a local host installation. Treat it as privileged local software: review the diff, run it under the account that owns the test profile, and keep backups outside the workspace you are changing.
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Do not include secrets, host-profile dumps, or personal runtime data in a public issue. The repository's intended scope is authorized testing and administration of systems the operator owns or is permitted to use.
+
+## Contributing
+
+Issues and pull requests are welcome once the repository opens for contributions. Start with:
+
+- [Contributing guide](CONTRIBUTING.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- [Support guide](SUPPORT.md)
+- [Development workflow](docs/DEVELOPMENT.md)
+- [Release checklist](docs/RELEASE.md)
+
+Small, focused changes with a test and an explicit verification statement are preferred. Do not rewrite upstream attribution to make a contribution appear like an official release.
+
+## Status and roadmap
+
+The private preview is complete when the repository can be cloned, checked, packaged, and reviewed without relying on local machines or unpublished files. The public launch adds a supported DSH test matrix, a tagged release, and a sanitized change history.
+
+See [ROADMAP.md](ROADMAP.md) for near-term work and [CHANGELOG.md](CHANGELOG.md) for the current fork line.
+
+## License and provenance
+
+Fork modifications are distributed under the [MIT License](LICENSE). The original copyright notice is preserved. Provenance, upstream links, and the difference between a packaged snapshot and a Git history are recorded in [NOTICE.md](NOTICE.md).
+
+**DSH Purge MST — control you can inspect, state you can restore.**

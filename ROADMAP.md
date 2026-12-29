@@ -1,0 +1,43 @@
+# Roadmap
+
+DSH Purge MST is currently a **private preview**. This roadmap separates what the repository already contains from work that needs real execution evidence.
+
+## Preview foundation
+
+- [x] Preserve the custom English package snapshot and MIT attribution.
+- [x] Establish a clear fork identity and independent-project notice.
+- [x] Replace the inherited root readme with a maintained operator and maintainer guide.
+- [x] Archive packaged upstream materials under `docs/reference/`.
+- [x] Add contribution, conduct, support, security, architecture, and provenance documentation.
+- [x] Guard against accidental npm publication.
+- [x] Add offline source validation and local-patch checks.
+- [x] Add a cross-platform read-only CI workflow.
+
+## Before the first public release
+
+- [ ] Run the full check suite on a clean clone from the published private remote.
+- [ ] Enable branch protection and required CI checks.
+- [ ] Enable private vulnerability reporting and any available secret scanning.
+- [ ] Add archive-level fixtures for valid and tampered unpacked sidecars.
+- [ ] Record a live-host matrix for supported DSH builds on Windows and at least one secondary platform.
+- [ ] Exercise apply, version drift, and rollback on disposable profiles.
+- [ ] Review inherited update/installer code and document which parts are not maintained by this fork.
+- [ ] Render-test the README banner and Mermaid diagrams on GitHub.
+- [ ] Decide the first public version and release notes.
+
+## Product quality after launch
+
+- [ ] Expand English copy review beyond the operator-critical paths.
+- [ ] Add reproducible diagnostics bundles with automatic secret redaction.
+- [ ] Improve compatibility messages when a host layout is unknown.
+- [ ] Document opt-in Drill workflows separately from host-patch operations.
+- [ ] Add contributor-friendly fixture builders for host layouts without touching a real profile.
+
+## Not planned for this preview
+
+- Publishing to npm automatically from `main`.
+- Treating static checks as proof of live-host compatibility.
+- Rebranding or removing upstream authorship.
+- Making the repository public automatically after CI turns green.
+
+Priorities can change with maintainer feedback and real compatibility evidence.
