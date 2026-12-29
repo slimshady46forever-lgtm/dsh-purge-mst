@@ -1,0 +1,74 @@
+name: Bug report
+description: Report a reproducible problem in the private preview or public source.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Remove tokens, personal paths, profile dumps, and target data before posting.
+        Security issues belong in the private vulnerability reporting channel described in SECURITY.md, not here.
+  - type: input
+    id: version
+    attributes:
+      label: DSH Purge MST version
+      placeholder: "1.7.33-dsh021-en.5"
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: DeepSeek Harness version and profile
+      placeholder: "e.g. 0.3.0-rc.2, disposable desktop profile"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and Node.js version
+      placeholder: "Windows 11, Node.js 22.x"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Minimal reproduction
+      description: Include the smallest sequence that shows the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result and redacted diagnostics
+    validations:
+      required: true
+  - type: dropdown
+    id: rollback
+    attributes:
+      label: Was a backup or rollback relevant?
+      options:
+        - Not applicable
+        - Backup available and rollback succeeded
+        - Backup available and rollback was not attempted
+        - Rollback attempted and did not succeed
+        - No backup available
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checks
+      options:
+        - label: I searched existing issues for the same problem.
+          required: true
+        - label: I removed credentials and personal data from this report.
+          required: true
+        - label: This is not a confidential security report.
+          required: true

@@ -1,0 +1,123 @@
+# Development guide
+
+## What kind of repository this is
+
+This is a **runtime package plus repository-quality tooling**, not the complete upstream monorepo. `lib/`, `bin/`, `client.js`, and the bundled assets are the inherited product surface. The root documentation, `scripts/check-syntax.mjs`, `scripts/validate-fork.mjs`, `scripts/pack-local.mjs`, `test/`, `.github/`, and the curated docs are fork-maintainer additions.
+
+Two rules follow from that shape:
+
+1. Do not assume an inherited script is a supported development entrypoint just because it is present.
+2. Do not run host-mutating code merely to check that a documentation change is valid.
+
+## Requirements
+
+- Node.js 18 or newer; Node.js 22 is the CI baseline.
+- npm capable of installing a lockfile.
+- Git.
+- A disposable DeepSeek Harness profile only for explicit live-host work.
+
+## First setup
+
+```bash
+git clone https://github.com/slimshady46forever-lgtm/dsh-purge-mst.git
+cd dsh-purge-mst
+npm ci --ignore-scripts
+npm run check
+```
+
+The repository uses only a small development dependency set. `--ignore-scripts` prevents package lifecycle scripts during dependency installation; the plugin itself is not being installed by these commands.
+
+To inspect what a package would contain without publishing:
+
+```bash
+npm run pack:local
+```
+
+The tarball is written under `dist/`, which is ignored. It is unsigned and intended only for reviewed local testing. Delete it when finished.
+
+## Command reference
+
+| Command | What it does | What it does not do |
+|---|---|---|
+| `npm run validate` | Checks manifest identity, export targets, required docs, relative links, and JavaScript syntax | Does not prove a host is compatible |
+| `npm run check:syntax` | Parses maintained `.js`, `.mjs`, and `.cjs` files with `node --check` | Does not execute or import runtime modules |
+| `npm test` | Runs repository, local-patch, and release-safety tests | Does not patch or restart DSH |
+| `npm run check` | Runs validation followed by tests | No network publish or host mutation |
+| `npm run pack:local` | Creates an ignored tarball and prints its SHA-256 | No publish, install, or signature |
+| `npm run embed-prompt` | Inherited prompt embedding utility; writes generated runtime prompt content when intentionally invoked | Not part of read-only validation |
+| `npm run diagnose` | Inherited diagnostic CLI; may inspect a local host profile | Not run by CI or the default checks |
+
+Other files in `scripts/` and `bin/` belong to the inherited runtime/installer line. They may expect an upstream monorepo, a particular host version, or a real profile. Review the source and use a disposable fixture before invoking them.
+
+## Making a change
+
+### Documentation
+
+Edit the curated root guide or the relevant file in `docs/`. Leave `docs/reference/` untouched unless you are recording a new provenance artifact; it is historical evidence. Run:
+
+```bash
+npm run validate
+```
+
+Review Mermaid blocks, tables, and badge rendering in GitHub preview. Link validation covers local relative paths, not external URLs.
+
+### Repository tooling
+
+Keep scripts dependency-light and offline by default. A validation script must not download tools, call GitHub, install into DSH, or publish. Tests that need temporary files should use the operating-system temp directory and clean up afterward.
+
+### Runtime behavior
+
+Runtime changes have a higher bar:
+
+- locate the smallest affected function and state why the inherited behavior is insufficient;
+- identify filesystem, profile, archive, or network boundaries touched;
+- add a focused behavior test or a clearly marked source pin where extraction is unsafe;
+- document rollback and host-range impact;
+- record whether a live test was actually performed. Do not turn a planned test into a verified claim.
+
+The current JSON/YAML files should keep final newlines and predictable indentation. Do not reformat inherited runtime files wholesale; it obscures which lines this fork owns.
+
+## Testing approach
+
+The default suite uses Node's built-in test runner. Repository and release tests read files and parse the workflow with the pinned `yaml` dependency. Local-patch tests extract three small helper functions into a `node:vm` context with explicit mocks:
+
+- `sessionOwner`: package ownership and `0.3.x` version routing;
+- `matchesUnpackedSource`: sidecar existence, type, size, and digest equality;
+- `healVersionDrift`: stamp mutation only after a successful clean-host check.
+
+Only those helpers are evaluated, not the surrounding modules. This gives useful negative-case coverage without importing a host-mutating runtime. More detail and gaps are in [TESTING.md](TESTING.md).
+
+## Live-host testing
+
+A live test requires a separate, deliberate runbook:
+
+1. Use a disposable operating-system account or isolated VM.
+2. Record the DSH build, Node.js version, operating system, and package revision.
+3. Back up the profile and confirm the backup can be restored.
+4. Enable one surface at a time and capture results before proceeding.
+5. Restore the clean state and verify that rollback works.
+
+Do not point a development checkout at an existing production profile. The preview repository has no automated host-mutating test suite.
+
+## Dependency updates
+
+`package-lock.json` is committed. Routine updates should change one dependency line, regenerate the lockfile without lifecycle scripts, and run the complete check suite. The runtime has a single direct dependency (`yaml`); the inherited development dependency and Qt/Electron-style integration packages are not installed by the checks unless declared in the manifest.
+
+```bash
+npm install --package-lock-only --ignore-scripts
+npm ci --ignore-scripts
+npm run check
+```
+
+Dependabot proposes grouped updates. Review changelogs and the lockfile diff before merging.
+
+## Repository hygiene
+
+Never commit:
+
+- `node_modules/`, `dist/`, or tarballs;
+- a real `.env`, key, token, certificate, or host backup;
+- SQLite databases, Drill ledgers, logs, or personal prompt profiles;
+- local editor state or machine-specific absolute paths in maintained docs.
+
+`.gitignore` is a guard, not permission to stage files blindly. Before committing, inspect `git status --short` and `git diff --cached --stat`. Keep the repository private until every item in [RELEASE.md](RELEASE.md) is satisfied.

@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img" aria-labelledby="title desc">
+  <title id="title">DSH Purge — MST English Fork</title>
+  <desc id="desc">Dark banner with a teal and amber monogram reading DSH Purge, MST English Fork, host control made visible and reversible.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07111f"/>
+      <stop offset="0.55" stop-color="#0d1b2e"/>
+      <stop offset="1" stop-color="#16233b"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx="0.13" cy="0.14" r="0.7">
+      <stop offset="0" stop-color="#2dd4bf" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="0.91" cy="0.85" r="0.62">
+      <stop offset="0" stop-color="#f59e0b" stop-opacity="0.20"/>
+      <stop offset="1" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2dd4bf"/>
+      <stop offset="0.62" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#fbbf24"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#94a3b8" stroke-opacity="0.075" stroke-width="1"/>
+    </pattern>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000814" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="340" rx="24" fill="url(#bg)"/>
+  <rect width="1280" height="340" rx="24" fill="url(#glowA)"/>
+  <rect width="1280" height="340" rx="24" fill="url(#glowB)"/>
+  <rect x="1" y="1" width="1278" height="338" rx="23" fill="none" stroke="#94a3b8" stroke-opacity="0.24"/>
+  <path d="M 0 24 A 24 24 0 0 1 24 0 H 700 L 0 280 Z" fill="url(#grid)" clip-path="inset(0 round 24px)"/>
+
+  <!-- Emblem: a reversible control loop around a host plane. -->
+  <g transform="translate(88 88)" filter="url(#shadow)">
+    <rect x="0" y="0" width="164" height="164" rx="38" fill="#0b1728" stroke="#2dd4bf" stroke-opacity="0.48" stroke-width="2"/>
+    <rect x="16" y="16" width="132" height="132" rx="28" fill="#0f2035" stroke="#38bdf8" stroke-opacity="0.22"/>
+    <path d="M 51 82 A 33 33 0 1 1 84 115" fill="none" stroke="url(#accent)" stroke-width="10" stroke-linecap="round"/>
+    <path d="M 40 81 L 51 102 L 72 88" fill="none" stroke="#fbbf24" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 109 83 A 25 25 0 0 1 84 108" fill="none" stroke="#5eead4" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+    <circle cx="84" cy="115" r="5" fill="#fef3c7"/>
+  </g>
+
+  <g font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+    <rect x="300" y="72" width="224" height="38" rx="19" fill="#2dd4bf" fill-opacity="0.11" stroke="#2dd4bf" stroke-opacity="0.55"/>
+    <circle cx="324" cy="91" r="5" fill="#2dd4bf"/>
+    <text x="340" y="98" font-size="16" font-weight="700" letter-spacing="2.2" fill="#99f6e4">ENGLISH FORK</text>
+
+    <text x="298" y="181" font-size="82" font-weight="760" letter-spacing="-2.5" fill="#f8fafc">DSH <tspan fill="#5eead4">Purge</tspan></text>
+    <text x="872" y="180" font-size="36" font-weight="800" letter-spacing="5" fill="#fbbf24">MST</text>
+    <path d="M 1056 153 H 1178" stroke="#fbbf24" stroke-width="3" stroke-linecap="round" opacity="0.8"/>
+    <circle cx="1188" cy="153" r="6" fill="#fbbf24"/>
+
+    <text x="302" y="228" font-size="25" font-weight="500" letter-spacing="0.4" fill="#cbd5e1">Host control, made visible and reversible.</text>
+
+    <g font-size="16" font-weight="600" letter-spacing="1.3" fill="#94a3b8">
+      <text x="302" y="285">DEEPSEEK HARNESS</text>
+      <circle cx="523" cy="279" r="3" fill="#2dd4bf"/>
+      <text x="547" y="285">LOCAL-FIRST</text>
+      <circle cx="704" cy="279" r="3" fill="#38bdf8"/>
+      <text x="728" y="285">MIT LICENSED</text>
+      <circle cx="882" cy="279" r="3" fill="#fbbf24"/>
+      <text x="906" y="285">PRIVATE PREVIEW</text>
+    </g>
+  </g>
+  <rect x="0" y="316" width="1280" height="4" rx="2" fill="url(#accent)" opacity="0.95"/>
+</svg>

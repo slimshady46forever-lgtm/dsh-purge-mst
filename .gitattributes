@@ -1,0 +1,18 @@
+# Normalize source and documentation in the repository.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary and generated assets.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+
+# Keep generated or bundled surfaces out of language statistics.
+client.js linguist-generated=true
+lib/asset-table.js linguist-generated=true

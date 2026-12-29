@@ -1,0 +1,45 @@
+name: Feature request
+description: Propose a focused improvement to DSH Purge MST.
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Operator or maintainer problem
+      description: What is difficult, unclear, or unsafe today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed outcome
+      description: Describe behavior rather than prescribing a large rewrite.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Primary surface
+      options:
+        - Operator panel / localization
+        - Host compatibility and patch lifecycle
+        - Documentation / contributor tooling
+        - Drill workbench
+        - Security or release process
+    validations:
+      required: true
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope acknowledgement
+      options:
+        - label: I understand the repository is a private preview and has no public release commitment yet.
+          required: true
+        - label: I have not included credentials or personal runtime data.
+          required: true
