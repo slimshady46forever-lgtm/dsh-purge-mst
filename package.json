@@ -175,7 +175,7 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.0.5"
+    "@deepseek-ai/cordis": "4.2.1"
   },
   "dshTargets": [
     "0.2.1-rc.2",
