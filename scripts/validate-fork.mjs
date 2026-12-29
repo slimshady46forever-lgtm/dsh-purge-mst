@@ -85,6 +85,7 @@ const curated = [
   "README.md", "SECURITY.md", "SUPPORT.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md",
   "CHANGELOG.md", "ROADMAP.md", "docs/ARCHITECTURE.md", "docs/FORK_NOTES.md",
   "docs/DEVELOPMENT.md", "docs/TESTING.md", "docs/RELEASE.md", "docs/SECURITY_MODEL.md",
+  "docs/UNLOCKED_MODE.md", "docs/OPERATOR_RUNBOOK.md",
 ];
 for (const relative of curated) check(existsSync(path.join(root, relative)), `Curated Markdown missing: ${relative}`);
 let linkCount = 0;

@@ -91,7 +91,7 @@ Unlocked Mode is the fork's first integrated product change on top of the inheri
 - **Local owner API:** `GET /dsh-purge/unlocked` reports status and `POST /dsh-purge/unlocked` accepts `{ "enabled": true | false }` behind the existing owner and trusted-origin checks.
 - **Measured, not assumed:** a privacy-minimized scorecard consumes behavioral counters for correctness, direct completion, recovery, soft-refusal leakage, false positives, long-session retention, and cost.
 
-Unlocked Mode steers and corrects conversations through the existing plugin hooks. It does not swap or fine-tune the model, bypass the host's authorization boundary, or guarantee a particular answer. Its budget is per session/turn and in memory, so it resets on restart and is not a hard rate limit across processes. Read the [operator guide](docs/UNLOCKED_MODE.md) for the state machine, exact preset values, budget semantics, API contract, and rollback steps.
+Unlocked Mode steers and corrects conversations through the existing plugin hooks. It does not swap or fine-tune the model, bypass the host's authorization boundary, or guarantee a particular answer. Its budget is per session/turn and in memory, so it resets on restart and is not a hard rate limit across processes. Read the [technical reference](docs/UNLOCKED_MODE.md) for the state machine, exact preset values, budget semantics, and API contract, and the [operator runbook](docs/OPERATOR_RUNBOOK.md) for backup, status interpretation, recovery, rollback limits, and disposable-profile acceptance checks.
 
 ```bash
 # Score the bundled SYNTHETIC fixture (scorer demonstration only).
@@ -134,7 +134,7 @@ The plugin does not maintain a separate cloud control plane. Host mutation, patc
 | [`test/`](test/) | Node.js built-in tests for repository structure, local deltas, and release safety |
 | [`.github/`](.github/) | CI, dependency updates, and contribution templates |
 
-> The reference documents under `docs/reference/` are archived source material from the packaged upstream release. Additional inherited upstream guides and runtime-served detail pages also remain under `docs/` for package compatibility. Those historical files are not the maintained operator guide for this fork; the curated entry points are the root guides and the architecture, fork, development, testing, release, and security documents linked from this page.
+> The reference documents under `docs/reference/` are archived source material from the packaged upstream release. Additional inherited upstream guides and runtime-served detail pages also remain under `docs/` for package compatibility. Those historical files are not the maintained operator guide for this fork; the curated entry points are the root guides and the architecture, fork, development, testing, release, operator-runbook, and security documents linked from this page.
 
 ## Getting started
 
@@ -177,7 +177,7 @@ Every change to `main` is expected to pass the same checks locally and in GitHub
 - **Syntax:** every maintained JavaScript module parses under the supported Node.js baseline.
 - **Local customization checks:** the `0.3.x` owner rule, ASAR sidecar fallback, and applied-stamp repair remain present and fail closed on their documented negative cases.
 - **Release safety:** private-publish protection, CI configuration, ignored runtime artifacts, and repository hygiene stay intact.
-- **Unlocked Mode behavior:** isolated tests cover reversible mode activation and drift, live config toggles, runtime-context reset boundaries, a shared streaming/guard budget, refunded failed followups, scorecard denominators, and invalid inputs. They do not replace a live-host run.
+- **Unlocked Mode behavior:** isolated tests cover reversible mode activation and drift, live config toggles, runtime-context reset boundaries, a shared streaming/guard budget, refunded failed followups, scorecard denominators, and invalid inputs. Real Node HTTP and fake-host tests also check the local API contract, owner and trusted-host admission, typed request errors, sanitized failures, and route disposal. They do not replace a live-host run.
 - **Documentation:** local links resolve and the curated entry points remain present.
 
 The inherited tarball was a packaged runtime snapshot, not a complete upstream monorepo with its development dependencies and full test matrix. Static repository checks are necessary here, but they are not a substitute for live host regression testing. Release gates and known gaps are tracked in [Testing](docs/TESTING.md) and [Roadmap](ROADMAP.md).

@@ -73,7 +73,7 @@ With no runtime argument, attachment cannot be proven. An enabled, in-tune profi
 
 ## Local HTTP interface
 
-The plugin registers `/dsh-purge/unlocked` through its existing plugin-route wrapper. That wrapper enforces the plugin's trusted-host and owner checks before the handler runs.
+The plugin registers `/dsh-purge/unlocked` through its existing plugin-route wrapper. That wrapper enforces the plugin's trusted-host and owner checks before the handler runs. The trusted-host set includes connection configuration exposed on the injected host as well as connection configuration visible from the parent plugin context. Rules and skills routes use that injected host for both origin and owner admission; fake-host tests verify that child-only connections can authenticate an owner while anonymous callers still receive `401`. The request handler itself lives in [`lib/unlocked-http.js`](../lib/unlocked-http.js); it does not accept a caller-supplied home directory, a mode callback, or runtime attachment state from the request.
 
 ### Read status
 
@@ -81,7 +81,7 @@ The plugin registers `/dsh-purge/unlocked` through its existing plugin-route wra
 GET /dsh-purge/unlocked
 ```
 
-Returns `{ "ok": true, ...status }` with the fields above. No tuning text or request content is returned.
+Returns `200` with `{ "ok": true, ...status }` and the fields above. No tuning text, rollback snapshot, or request content is returned. Every response is JSON with `cache-control: no-store`.
 
 ### Enable or disable
 
@@ -92,7 +92,18 @@ Content-Type: application/json
 { "enabled": true }
 ```
 
-Use `{ "enabled": false }` to deactivate. The body must be JSON with a boolean `enabled`; other methods return `405`, invalid bodies return `400`, and unreadable State or write errors return `500`. Route authentication is the same owner session that protects the other purge mutation endpoints.
+Use `{ "enabled": false }` to deactivate. Route authentication is the same owner session that protects the other purge mutation endpoints. The endpoint accepts at most 1,024 bytes and parses each request as follows:
+
+| Condition | Status | Stable `code` |
+|---|---|---|
+| Valid object with a boolean `enabled`, and the state transition succeeds | `200` | —; body is `{ "ok": true, ...status }` |
+| Missing or wrong media type | `415` | `unsupported_media_type` |
+| Body larger than 1,024 bytes | `413` | `payload_too_large` |
+| Empty body, invalid JSON, non-object or array JSON, missing/non-boolean `enabled`, or a stream read error | `400` | `invalid_body` |
+| Method other than `GET` or `POST` | `405` | `method_not_allowed`; `Allow: GET, POST` |
+| State cannot be read or updated | `500` | `unlocked_mode_error` |
+
+`Content-Type` must be `application/json`, with optional parameters such as `charset=utf-8`. Error responses use a fixed public message and do not echo parser exceptions, filesystem paths, provider messages, or snapshot contents. The handler logs only a restricted error code or name through `onDiagnostic`. Unauthorized and untrusted origins are rejected by the outer wrapper before body parsing or state access; a cross-origin request therefore never consumes its body in this handler.
 
 > **Preview boundary:** v1 exposes this behavior to the local API and runtime. A dedicated visual switch in the operator panel is not included in this change. Existing tuning controls remain separate and can produce `partial` drift while the preset is enabled.
 
@@ -133,6 +144,7 @@ Only stream output that looks like a final refusal is retried. The retry layer u
 ## Rollback and recovery
 
 - **Normal disable:** POST `{ "enabled": false }`. If tuning write fails, the error is returned and persisted mode remains enabled with its snapshot available for another attempt.
+- **Interrupted disable:** Deactivation restores tuning first and then marks the state Off. If the second durable write fails, the error is reported while the enabled state and snapshot remain on disk. Retry deactivation; do not delete the state file first. A restart in this condition treats the preset as enabled and reconciles its tuning. The two files are separately atomic, not one cross-file transaction.
 - **Tuning drift:** restart the plugin with injection enabled, or call `reconcileUnlockedMode(home)`. Startup repair applies only mismatched v1 fields and preserves unrelated tuning values.
 - **Missing or invalid state file:** reads throw rather than guessing. An enabled state without a rollback snapshot is rejected; inspect the file before changing it manually.
 - **Runtime unavailable:** status reports `restart_required` or `partial`. Deactivation still restores the tuning snapshot independently of hook attachment.
@@ -144,4 +156,4 @@ State writes are local profile mutations. Back up the DSH profile before enablin
 
 The companion scorecard in [`scripts/eval-unlocked.mjs`](../scripts/eval-unlocked.mjs) measures behavioral outcomes without reading model output during scoring. It consumes privacy-minimized observations and deliberately drops fields outside its whitelist. See [`eval/unlocked/README.md`](../eval/unlocked/README.md) for the schema and exact denominators.
 
-The verified facts for v1 are source-level: the preset state machine, helper behavior, shared budget and attachment tracking, syntax checks, and local tarball assembly. The HTTP handler's boolean body validation and status codes are implemented in the route wrapper but do not yet have an automated route-level test. The repository does **not** yet contain a live-host acceptance run or a controlled benchmark from a real model. A scorecard over the bundled synthetic fixture demonstrates the scorer; it is not evidence that any model behaves better.
+The verified facts for v1 are source-level and automated: the preset state machine, helper behavior, shared budget and attachment tracking, syntax checks, local tarball assembly, and HTTP contract tests. [`test/unlocked-http.test.mjs`](../test/unlocked-http.test.mjs) makes real Node HTTP requests through the extracted handler and through `installWebServer` with a fake Cordis host. It covers the status codes above, sanitized failures, trusted-host and owner rejection, reversible state changes, and route disposal; it is not a live DeepSeek Harness session. The repository does **not** yet contain a live-host acceptance run or a controlled benchmark from a real model. A scorecard over the bundled synthetic fixture demonstrates the scorer; it is not evidence that any model behaves better.

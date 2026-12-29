@@ -14,6 +14,8 @@ DSH Purge MST is currently a **private preview**. This roadmap separates what th
 - [x] Add a cross-platform read-only CI workflow.
 - [x] Land the Unlocked Mode v1 state machine, shared correction budget, local owner API, and privacy-minimized scorecard.
 - [x] Verify mode transitions, guard/retry coordination, and scorecard arithmetic with isolated Node.js tests.
+- [x] Add real HTTP contract, owner/origin admission, child-context trusted-host, and route-disposal tests against the exported route installer with a fake host.
+- [x] Publish an evidence-grounded operator runbook with backup, recovery, rollback limits, and manual acceptance checks.
 
 ## Before the first public release
 

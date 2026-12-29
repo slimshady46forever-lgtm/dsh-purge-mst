@@ -18,9 +18,12 @@ No public release has been published.
 - Read-only GitHub Actions checks on Ubuntu and Windows, plus grouped Dependabot updates.
 - Local inspection packaging script that prints a SHA-256 checksum and never publishes.
 - **Unlocked Mode v1 (preview):** per-profile reversible preset with pre-activation tuning snapshot, startup reconciliation, explicit disk/runtime status, and owner-protected local status/toggle endpoint.
+- Dedicated Unlocked Mode HTTP handler with a documented 1 KiB body limit, strict JSON object/boolean validation, stable error codes, `405`/`413`/`415` responses, and no-store replies on every path.
 - Shared per-turn correction coordinator for streaming refusal retry and idle guard, including runtime-context reset protection, budget exhaustion diagnostics, and refund of failed followups.
 - Privacy-minimized Unlocked Mode scorecard (`npm run eval:unlocked`) with synthetic fixture and documented observation schema; no claim of real-model performance is made.
 - Isolated tests for turn budgets, mode transitions, refusal retries and guard behavior, and scorecard gates.
+- Real Node HTTP and mounted fake-host tests for the Unlocked Mode request contract, owner and trusted-host rejection, reversible state, and route disposal.
+- Operator runbook for Unlocked Mode backup, status interpretation, owner-route recovery, privacy-safe diagnostics, and disposable-profile acceptance checks. Its operator-experience outline came from a Claude Duet draft for a refusal-retry-free settings surface; maintainers adapted every procedure to the actual v1 implementation and did not accept the draft's unverified paths or proposed API shape.
 
 ### Changed
 
@@ -34,6 +37,7 @@ No public release has been published.
 - Tool-only or tool-carrying assistant rounds clear a stale refusal instead of triggering another corrective follow-up, including canonical tool-call stream chunks and nested message parts.
 - Provider failures after a successful recovery attempt are propagated rather than swallowed; failed attempts that produced no recovered output still receive the documented local fallback.
 - The Unlocked Mode evaluator enforces strict JSON types for numeric counters, text fields, and gates. It rejects fractions, coercible strings, nulls, negatives, and malformed required fields instead of silently rounding or defaulting them.
+- Plugin activation with injection disabled no longer registers a dormant `llm/stream` listener; its owner routes remain available and disposable.
 
 ### Fixed
 
@@ -45,6 +49,9 @@ No public release has been published.
 - Retry accounting and detection: an unavailable retry stream or pre-delivery failure refunds its unused slot, and a refusal phrase straddling the normal 400-character probe boundary is held briefly for detection.
 - Diagnostic privacy: raw provider error messages and matched reply snippets are no longer written to retry audits or guard warnings; identifier fields in observations reject control characters and oversized values.
 - Guard housekeeping: zero delay is honored, guard state evicts least-recently-used sessions, and malformed rollback snapshots are rejected.
+- Unlocked Mode HTTP errors: malformed or oversized POST bodies now return typed `400`/`413` JSON instead of `500`; state failures return fixed public messages rather than filesystem paths or parser text.
+- Route admission: plugin, rules, and skills origin checks now also consult the injected host context. Rules and skills owner checks use that same host, so child-only connection services can authenticate an owner while anonymous and guest callers are still rejected.
+- Status payload cleanup: removed a duplicate `patches_na` property from the status response.
 
 ### Preserved from the custom packaged line
 
