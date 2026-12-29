@@ -79,13 +79,13 @@ The current JSON/YAML files should keep final newlines and predictable indentati
 
 ## Testing approach
 
-The default suite uses Node's built-in test runner. Repository and release tests read files and parse the workflow with the pinned `yaml` dependency. Local-patch tests extract three small helper functions into a `node:vm` context with explicit mocks:
+The default suite uses Node's built-in test runner. Repository and release tests read files and parse the workflow with the pinned `yaml` dependency. Local-patch tests extract small helper functions into a `node:vm` context with explicit mocks:
 
 - `sessionOwner`: package ownership and `0.3.x` version routing;
 - `matchesUnpackedSource`: sidecar existence, type, size, and digest equality;
-- `healVersionDrift`: stamp mutation only after a successful clean-host check.
+- `healVersionDrift`, `hostReadyForVersionDriftHeal`, and `hostCleanEnoughToKeep`: stamp mutation only after the desktop surface is not sealed and the complete patch report has no pending or unmatched rows.
 
-Only those helpers are evaluated, not the surrounding modules. This gives useful negative-case coverage without importing a host-mutating runtime. More detail and gaps are in [TESTING.md](TESTING.md).
+Only those helpers are evaluated, not the surrounding modules. Real temporary-directory tests separately exercise the actual stamp writers and fault injection without patching a host. More detail and gaps are in [TESTING.md](TESTING.md).
 
 ## Live-host testing
 

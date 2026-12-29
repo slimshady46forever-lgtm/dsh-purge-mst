@@ -48,7 +48,7 @@ During staged verification:
 
 **Limit:** The fallback establishes equivalence with the sidecar attached to the same official archive. It does not independently attest that the entire official archive is trustworthy. Signed-file verification remains the stronger path.
 
-**Review follow-up:** Add fixture-based tests for stale metadata, matching sidecar, mismatched sidecar, symlink sidecar, invalid digest syntax, and truncated unpacked files on the target platforms.
+**Coverage:** Real Chromium-pickle fixtures exercise packed and unpacked integrity, stale official-sidecar matching, malformed declarations, exact membership, replacement types, and truncated headers in Node. The symlink replacement fixture is skipped on Windows and runs on the Ubuntu CI job; this is not an Electron launch test. See [Testing](TESTING.md#real-asar-fixtures--testasar-fixtures-testmjs).
 
 ### 4. Applied-version drift repair
 
@@ -56,13 +56,15 @@ During staged verification:
 
 The function reads the applied-version stamp and current plugin version. If both exist and differ:
 
-1. It calls `hostStillHasAppliedPatches()`.
-2. If inspection throws or returns false, it returns `false` without updating the stamp.
-3. If the host is still cleanly patched, it rewrites the stamp to the currently installed revision, falling back to the previous stamp's SHA, and returns `true`.
+1. It awaits `hostReadyForVersionDriftHeal()`. A desktop surface still sealed by an ASAR boundary fails the check. Otherwise `hostCleanEnoughToKeep()` requires a located base, present clean markers, and an awaited patch report with no `pending` or `unmatched` row.
+2. If inspection throws or returns false, it returns `false` without updating the stamp. `healVersionDrift` is async; callers must await it or handle its rejection.
+3. Only after that proof does it rewrite the applied stamp to the currently installed revision, falling back to the previous stamp's SHA, and return `true`.
 
 **Why:** Updating the plugin package can change the version string before the host stamp is refreshed, even when the managed host changes are still present.
 
-**Limit:** This repairs recorded attribution/state for already-applied patches. It does not install missing patches or prove that an arbitrary host version is compatible.
+The installed-revision record, applied-version stamp, and restart guard are published with `atomicWriteSync` using private creation mode, temporary-file sync, rename, and directory sync where supported. The revision and applied stamp remain two separate atomic files, not one transaction across both: a fault between them can leave a valid new revision beside the previous complete stamp. There is no torn JSON or plaintext partial record from the interrupted rename, and the next confirmed drift repair can reconcile the stamp.
+
+**Limit:** This repairs recorded attribution/state for patches reported as currently applied. It does not install missing patches, roll back a host, serialize a concurrent `reapplyInstalled`, or prove that an arbitrary host version is compatible. The report is a point-in-time check and cannot prevent a host changing immediately afterward. Atomic replacement is not a guarantee against every filesystem or hardware-cache failure.
 
 ## Packaging changes in this fork
 

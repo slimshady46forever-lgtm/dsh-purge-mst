@@ -63,9 +63,22 @@ The surrounding `verifyStagedAsar` function is also pinned at source level for o
 
 **`healVersionDrift` from `lib/reapply.js`**
 
-- Rewrites the applied stamp to installed revision after a confirmed clean host.
+- Awaits confirmation from the exported version-drift probe and rewrites the applied stamp to the installed revision only when that proof succeeds.
 - Falls back to the old stamp SHA when installed revision is unavailable.
-- Writes nothing when versions match, stamp is absent, host probe is false, or host probe throws.
+- Writes nothing when versions match, the stamp is absent, the gate is false, or the gate throws or rejects. The tests cover both synchronous throws and rejected promises.
+- `hostCleanEnoughToKeep` must reject a patch report containing either `pending` or `unmatched`, even when clean markers are still present. Missing bases/markers and report-read failures also fail closed.
+- `hostReadyForVersionDriftHeal` combines that complete-patch proof with the desktop ASAR-sealed check.
+
+### Applied-state durability — `test/reapply-state.test.mjs`
+
+These tests call the actual stamp helpers against a new temporary `DSH_HOME`. They do not open a DSH server, patch a host, reapply an installation, or upgrade a real profile.
+
+| Area | Assertion |
+|---|---|
+| Complete private records | Applied-version and installed-revision records have the expected new content and package version; the applied JSON parses directly. File mode `0600` is checked on POSIX. |
+| Interrupted publication | Injecting a rename failure for the applied stamp preserves its previous complete bytes while the separately published revision is already new. No temporary file remains. This demonstrates per-file atomicity, not atomicity across the pair. |
+| Damaged legacy records | A truncated applied stamp reads as absent and is replaced by a valid complete record. A recognized stale `apply:` revision is refreshed from the confirmed explicit SHA, so the restart guard's seed is readable. |
+| Restart guard | Repeated guard publication immediately yields valid JSON containing the package version and timestamp, with no leftover temporary file; POSIX mode is private. |
 
 ### Release-safety tests — `test/release-safety.test.mjs`
 

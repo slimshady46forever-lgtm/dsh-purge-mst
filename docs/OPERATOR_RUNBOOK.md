@@ -131,6 +131,12 @@ The public routes do not expose the journal ID or contents. If a read reports th
 
 This is a single-profile cooperative protocol, not a general database. It assumes the filesystem honours writes, renames, sync, and unlink; POSIX also syncs directories, while Windows skips directory sync. It does not make noncooperative editors, different profiles sharing a symlink target, unsupported filesystems, hardware caches, or mixed backups safe. Audit rows for managed tuning changes are recorded on the normal completed path; a transition completed only by crash recovery does not recreate those rows.
 
+### Applied-version stamps are separate from Unlocked Mode recovery
+
+The inherited apply path also keeps `dsh-purge/applied.json`, `dsh-purge/installed-rev`, and `dsh-purge/settle-restart.guard` beside the mode files. It now publishes each record atomically with private creation mode, rather than truncating it in place. These files are not part of the Unlocked Mode redo journal. A failed stamp update can leave the previous complete applied stamp next to an already updated revision; both are valid complete records, not a torn combined transaction.
+
+Version-drift stamp healing is asynchronous: the startup caller awaits it. It skips repair unless the desktop surface is not sealed and the current patch report has present clean markers with no `pending` or `unmatched` rows. A report error also skips repair. This proof only refreshes attribution for patches the host reports as applied. It does not reapply missing patches, undo a host rollback, serialize a separate `reapplyInstalled` call, or establish live compatibility with another host version. General apply/rollback acceptance remains on the disposable-profile checklist.
+
 ### Offline restore after corruption or lost state
 
 Only do this with the DSH process for that profile stopped. First verify the backup hashes from section 1. Copy only the state and tuning files you intend to restore; do not restore a stale journal. Keep any current pending journal with the damaged evidence instead of leaving it beside restored targets. Restore files that existed at backup time; if `unlocked-mode.json` was originally absent, move the current state aside rather than restoring it. Restore normal disable only when the state is readable; manual file replacement bypasses the plugin's own recovery logic. Preserve the broken files, restart, and read status before enabling again.
