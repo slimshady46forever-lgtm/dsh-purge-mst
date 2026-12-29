@@ -105,6 +105,10 @@ test("a stalled post-overflow drain closes after its deadline and handles a late
   let unhandled;
   const observeUnhandled = (reason) => { unhandled = reason; };
   process.on("unhandledRejection", observeUnhandled);
+  // Production deliberately unrefs the drain deadline. Keep this test's event
+  // loop alive while awaiting it, as on Node 22 an unreferenced timer alone lets
+  // the runner exit with the test promise still pending.
+  const keepAlive = setInterval(() => {}, 1000);
   try {
     const request = streamRequest(async function* () {
       yield Buffer.alloc(5);
@@ -126,6 +130,7 @@ test("a stalled post-overflow drain closes after its deadline and handles a late
     assert.equal(isConnectionClosing(request), true);
     assert.doesNotThrow(() => request.emit("error", new Error("private socket reset after timeout")));
   } finally {
+    clearInterval(keepAlive);
     process.removeListener("unhandledRejection", observeUnhandled);
   }
 });
