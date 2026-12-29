@@ -14,6 +14,7 @@ import {
   hostWriteRefusal,
   publicUninstallResult,
   runGuardedHostWrite,
+  sendUninstallJsonResponse,
 } from "../lib/host-write-guard.js";
 import {
   HTTP_OPERATION_PUBLIC_ERRORS,
@@ -488,7 +489,7 @@ test("all other authenticated route failures are wired to the public operation m
   assert.doesNotMatch(source, /error:\s*String\(e(?:\.message)?\s*(?:\|\||&&)/);
   assert.match(source, /new HttpInputError\("request_too_large"\)/);
   assert.match(source, /new HttpInputError\("invalid_json"\)/);
-  assert.match(source, /publicUninstallResult\(result,/);
+  assert.match(source, /sendUninstallJsonResponse\(\{\s*response,\s*result,/);
   assert.match(source, /const restart = publicRestartResult\(planned\)/);
   assert.doesNotMatch(source, /restartError|error: ready\.error/);
 });
@@ -649,4 +650,188 @@ test("an unexpected mounted route failure logs only a machine code and returns f
   assert.equal(logs.length >= 1, true, "unexpected failures remain visible in local diagnostics");
   assert.ok(logs.some((line) => /^\[dsh-purge\] route failed: hooks-deny-save\/[A-Z][A-Z0-9_]{1,63}$/.test(line)), logs.join("\n"));
   assert.doesNotMatch(logs.join("\n"), /private|profile|secret|sentinel|[A-Za-z]:\\\\/i);
+});
+
+test("uninstall commits its result before scheduling, and scheduling failures cannot rewrite the response", async () => {
+  const capture = (overrides = {}) => {
+    const writes = { headers: 0, ends: 0 };
+    return {
+      writes,
+      headersSent: false,
+      writableEnded: false,
+      destroyed: false,
+      socket: { destroyed: false },
+      status: 0,
+      headers: null,
+      body: "",
+      writeHead(status, headers) {
+        writes.headers += 1;
+        this.status = status;
+        this.headers = headers;
+        this.headersSent = true;
+      },
+      end(body) {
+        writes.ends += 1;
+        this.body = body;
+        this.writableEnded = true;
+      },
+      ...overrides,
+    };
+  };
+
+  const response = capture();
+  const scheduled = [];
+  const failures = [];
+  const note = "Restart the desktop app to finish.";
+  const result = {
+    ok: true,
+    applied: true,
+    reverted: true,
+    needRestart: true,
+    errors: ["C:\\private\\profile\\secret"],
+    cleanup: ["C:\\private\\profile\\purge"],
+    drillGrantCleared: true,
+  };
+  assert.equal(sendUninstallJsonResponse({
+    response,
+    result,
+    surface: "desktop",
+    note,
+    schedule: () => scheduled.push(result.cleanup),
+    onFailure: (...args) => failures.push(args),
+  }), true);
+  assert.equal(response.writes.headers, 1);
+  assert.equal(response.writes.ends, 1);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers["cache-control"], "no-store");
+  assert.equal(response.headers["content-type"], "application/json; charset=utf-8");
+  assert.deepEqual(JSON.parse(response.body), {
+    ok: true,
+    applied: true,
+    reverted: true,
+    needRestart: true,
+    error_count: 1,
+    errors: ["An uninstall step reported a problem. Check local diagnostics before retrying."],
+    surface: "desktop",
+    fullApp: true,
+    note,
+  });
+  assert.doesNotMatch(response.body, /private|profile|cleanup|drillGrantCleared/i);
+  assert.equal(scheduled.length, 1);
+  assert.deepEqual(failures, []);
+
+  // This is the route failure boundary missing before the helper existed: a
+  // synchronous copy/spawn error escapes into an outer catch that tries to
+  // send a second 500 after the 200 is already committed.
+  const syncFailureResponse = capture();
+  const syncError = Object.assign(new Error("C:\\private\\profile\\EISDIR"), { code: "EISDIR" });
+  const syncFailures = [];
+  let syncScheduleCalls = 0;
+  assert.equal(sendUninstallJsonResponse({
+    response: syncFailureResponse,
+    result,
+    surface: "web",
+    note,
+    schedule: () => {
+      syncScheduleCalls += 1;
+      throw syncError;
+    },
+    onFailure: (...args) => syncFailures.push(args),
+  }), true);
+  assert.equal(syncScheduleCalls, 1);
+  assert.equal(syncFailureResponse.writes.headers, 1);
+  assert.equal(syncFailureResponse.writes.ends, 1);
+  assert.equal(syncFailureResponse.status, 200);
+  assert.equal(syncFailures.length, 1);
+  assert.equal(syncFailures[0][0], "uninstall/restart");
+  assert.equal(syncFailures[0][1], syncError);
+
+  const asyncResponse = capture();
+  const asyncError = Object.assign(new Error("private asynchronous launch failure"), { code: "EACCES" });
+  const asyncFailures = [];
+  assert.equal(sendUninstallJsonResponse({
+    response: asyncResponse,
+    result,
+    surface: "desktop",
+    note,
+    schedule: () => Promise.reject(asyncError),
+    onFailure: (...args) => asyncFailures.push(args),
+  }), true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(asyncResponse.writes.headers, 1);
+  assert.equal(asyncResponse.writes.ends, 1);
+  assert.equal(asyncResponse.status, 200);
+  assert.equal(asyncFailures.length, 1);
+  assert.equal(asyncFailures[0][0], "uninstall/restart");
+  assert.equal(asyncFailures[0][1], asyncError);
+
+  // A failing diagnostic sink must not escape the committed-result boundary
+  // or turn an async scheduling failure into an unhandled rejection.
+  const diagnosticFailureResponse = capture();
+  let diagnosticFailureCalls = 0;
+  assert.equal(sendUninstallJsonResponse({
+    response: diagnosticFailureResponse,
+    result,
+    surface: "web",
+    note,
+    schedule: () => { throw syncError; },
+    onFailure: () => {
+      diagnosticFailureCalls += 1;
+      throw new Error("private diagnostic sink failure");
+    },
+  }), true);
+  assert.equal(diagnosticFailureCalls, 1);
+  assert.equal(diagnosticFailureResponse.writes.headers, 1);
+  assert.equal(diagnosticFailureResponse.writes.ends, 1);
+  assert.equal(diagnosticFailureResponse.status, 200);
+  const asyncDiagnosticResponse = capture();
+  let asyncDiagnosticCalls = 0;
+  assert.equal(sendUninstallJsonResponse({
+    response: asyncDiagnosticResponse,
+    result,
+    surface: "web",
+    note,
+    schedule: () => Promise.reject(asyncError),
+    onFailure: () => {
+      asyncDiagnosticCalls += 1;
+      return Promise.reject(new Error("private async diagnostic sink failure"));
+    },
+  }), true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(asyncDiagnosticCalls, 1);
+  assert.equal(asyncDiagnosticResponse.writes.headers, 1);
+  assert.equal(asyncDiagnosticResponse.writes.ends, 1);
+  assert.equal(asyncDiagnosticResponse.status, 200);
+
+  // A disconnected client suppresses the write, but completed uninstall work
+  // still needs cleanup/restart; an unsuccessful result never schedules it.
+  const gone = capture({ headersSent: true, writableEnded: true, destroyed: true });
+  let cleanupCalls = 0;
+  assert.equal(sendUninstallJsonResponse({
+    response: gone,
+    result,
+    surface: "web",
+    note,
+    schedule: () => { cleanupCalls += 1; },
+    onFailure: () => assert.fail("no scheduling failure"),
+  }), false);
+  assert.equal(cleanupCalls, 1);
+  assert.equal(gone.writes.headers, 0);
+  assert.equal(gone.writes.ends, 0);
+
+  const failedResponse = capture();
+  let failedScheduleCalls = 0;
+  assert.equal(sendUninstallJsonResponse({
+    response: failedResponse,
+    result: { ok: false, errors: ["C:\\private\\profile\\secret"] },
+    surface: "web",
+    schedule: () => { failedScheduleCalls += 1; },
+    onFailure: () => assert.fail("a failed uninstall must not schedule cleanup"),
+  }), true);
+  assert.equal(failedResponse.writes.headers, 1);
+  assert.equal(failedResponse.writes.ends, 1);
+  assert.equal(failedResponse.status, 500);
+  assert.equal(JSON.parse(failedResponse.body).code, "uninstall_failed");
+  assert.equal(failedResponse.body.includes("private"), false);
+  assert.equal(failedScheduleCalls, 0);
 });

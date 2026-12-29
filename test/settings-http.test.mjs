@@ -461,3 +461,76 @@ test("a corrupt Unlocked Mode state fails closed before any legacy tuning write"
   assert.equal(fs.existsSync(path.join(stateDir, "tuning.json")), false);
   assert.deepEqual(diagnostics, ["unlocked_mode_unreadable"]);
 });
+
+test("legacy settings reject interrupted and post-overflow reads without changing either setting", async (t) => {
+  const home = temporaryHome(t);
+  const originalBoost = readBoost(home);
+  const originalTuning = readTuning(home);
+  const diagnostics = [];
+  const handler = createBoostRequestHandler({
+    resolveHome: () => home,
+    onDiagnostic: (code) => diagnostics.push(code),
+  });
+  const headers = { "content-type": "application/json" };
+  const requestFrom = (chunks, failAfter = false, seen = null) => ({
+    method: "POST",
+    headers,
+    async *[Symbol.asyncIterator]() {
+      for (const chunk of chunks) {
+        if (seen) seen.push(chunk);
+        yield chunk;
+      }
+      if (failAfter) throw Object.assign(new Error("private socket reset C:\\secret"), { code: "ECONNRESET" });
+    },
+  });
+  const send = async (request) => {
+    let status = 0;
+    let responseHeaders = {};
+    let body = "";
+    let ended = 0;
+    await handler(request, {
+      writeHead(nextStatus, nextHeaders = {}) {
+        status = nextStatus;
+        responseHeaders = nextHeaders;
+      },
+      end(nextBody = "") {
+        ended += 1;
+        body += String(nextBody);
+      },
+    });
+    assert.equal(ended, 1);
+    return { status, headers: responseHeaders, json: JSON.parse(body) };
+  };
+
+  const interrupted = await send(requestFrom([Buffer.from('{"rewind":false}')], true));
+  assert.equal(interrupted.status, 400);
+  assert.deepEqual(interrupted.json, {
+    ok: false,
+    code: "invalid_body",
+    error: "Body must contain one boolean settings change.",
+  });
+
+  const oversizedThenReset = await send(requestFrom([Buffer.from("x".repeat(SETTINGS_BODY_LIMIT_BYTES + 1))], true));
+  assert.equal(oversizedThenReset.status, 413);
+  assert.deepEqual(oversizedThenReset.json, {
+    ok: false,
+    code: "payload_too_large",
+    error: `Request body must not exceed ${SETTINGS_BODY_LIMIT_BYTES} bytes.`,
+  });
+
+  const drained = [];
+  const oversizedThenOpaque = await send(requestFrom([
+    Buffer.alloc(SETTINGS_BODY_LIMIT_BYTES + 1, 0x78),
+    { toString() { throw new Error("must not coerce a post-overflow chunk"); } },
+    Buffer.from("still draining"),
+  ], false, drained));
+  assert.equal(oversizedThenOpaque.status, 413);
+  assert.equal(oversizedThenOpaque.json.code, "payload_too_large");
+  assert.equal(oversizedThenOpaque.headers["cache-control"], "no-store");
+  assert.equal(drained.length, 3);
+  assert.equal(drained[2].toString(), "still draining");
+
+  assert.equal(readBoost(home), originalBoost);
+  assert.deepEqual(readTuning(home), originalTuning);
+  assert.deepEqual(diagnostics, []);
+});

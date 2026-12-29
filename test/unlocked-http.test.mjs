@@ -564,3 +564,67 @@ test("disabled plugin activation registers no stream interceptor while its owner
   for (const dispose of effects.reverse()) dispose();
   assert.equal(routes.size, 0);
 });
+
+test("interrupted and post-overflow body reads preserve failure order without changing state", async (t) => {
+  const home = temporaryHome(t);
+  const original = writeTuning({ boost: false, refusalRetry: false }, home);
+  const { handler, diagnostics } = installHarness(t, home);
+  const headers = { "content-type": "application/json; charset=utf-8" };
+  const requestFrom = (chunks, failAfter = false, seen = null) => ({
+    method: "POST",
+    headers,
+    async *[Symbol.asyncIterator]() {
+      for (const chunk of chunks) {
+        if (seen) seen.push(chunk);
+        yield chunk;
+      }
+      if (failAfter) throw Object.assign(new Error("private socket reset C:\\secret"), { code: "ECONNRESET" });
+    },
+  });
+  const send = async (request) => {
+    const response = responseCapture();
+    await handler(request, response);
+    assert.equal(response.result.ended, true);
+    return {
+      status: response.result.status,
+      headers: response.result.headers,
+      json: JSON.parse(response.result.body),
+    };
+  };
+
+  const completeLooking = JSON.stringify({ enabled: true, expectedRevision: `rev1:${"a".repeat(64)}` });
+  const interrupted = await send(requestFrom([Buffer.from(completeLooking)], true));
+  assert.equal(interrupted.status, 400);
+  assert.deepEqual(interrupted.json, {
+    ok: false,
+    code: "invalid_body",
+    error: "Body must be JSON with boolean 'enabled'.",
+  });
+
+  const oversizedThenReset = await send(requestFrom([Buffer.from("x".repeat(UNLOCKED_BODY_LIMIT_BYTES + 1))], true));
+  assert.equal(oversizedThenReset.status, 413);
+  assert.deepEqual(oversizedThenReset.json, {
+    ok: false,
+    code: "payload_too_large",
+    error: `Request body must not exceed ${UNLOCKED_BODY_LIMIT_BYTES} bytes.`,
+  });
+
+  // Once the limit is crossed, later chunks must not be coerced or parsed.
+  const drained = [];
+  const oversizedThenOpaque = await send(requestFrom([
+    Buffer.alloc(UNLOCKED_BODY_LIMIT_BYTES + 1, 0x78),
+    { toString() { throw new Error("must not coerce a post-overflow chunk"); } },
+    Buffer.from("still draining"),
+  ], false, drained));
+  assert.equal(oversizedThenOpaque.status, 413);
+  assert.equal(oversizedThenOpaque.json.code, "payload_too_large");
+  assert.equal(oversizedThenOpaque.headers["cache-control"], "no-store");
+  assert.equal(drained.length, 3);
+  assert.equal(drained[2].toString(), "still draining");
+
+  const current = await send({ method: "GET", headers: {} });
+  assert.equal(current.status, 200);
+  assert.equal(current.json.status, "off");
+  assert.deepEqual(readTuning(home), original);
+  assert.deepEqual(diagnostics, []);
+});
