@@ -51,7 +51,7 @@
     "diagnose": "node bin/community.js diagnose",
     "validate": "node scripts/validate-fork.mjs",
     "check:syntax": "node scripts/check-syntax.mjs",
-    "test": "node --test test/repository.test.mjs test/local-patches.test.mjs test/release-safety.test.mjs test/turn-budget.test.mjs test/refusal-retry.test.mjs test/unlocked-mode.test.mjs test/refusal-guard.test.mjs test/eval-unlocked.test.mjs test/unlocked-http.test.mjs test/settings-http.test.mjs",
+    "test": "node --test test/repository.test.mjs test/local-patches.test.mjs test/release-safety.test.mjs test/turn-budget.test.mjs test/refusal-retry.test.mjs test/unlocked-mode.test.mjs test/refusal-guard.test.mjs test/eval-unlocked.test.mjs test/unlocked-http.test.mjs test/settings-http.test.mjs test/unlocked-concurrency.test.mjs",
     "check": "npm run validate && npm run check:syntax && npm test",
     "eval:unlocked": "node scripts/eval-unlocked.mjs",
     "pack:local": "node scripts/pack-local.mjs"

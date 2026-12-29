@@ -51,7 +51,7 @@ require response.status == 200 and response.body.ok == true
 status = response.body
 ```
 
-The response is flat: `{ ok, schema, preset, status, enabled, tuningActive, mismatchedTuning, snapshotPresent, activatedAt, correctionLimit, layers, attached }`. It does not contain tuning text or the snapshot. The route is owner-protected and honours trusted hosts from the injected host connection; do not weaken those checks to troubleshoot.
+The response is flat: `{ ok, schema, preset, status, enabled, tuningActive, mismatchedTuning, snapshotPresent, activatedAt, correctionLimit, layers, attached, revision }`. It does not contain tuning text or the snapshot. `revision` is an opaque optimistic-concurrency value, not a credential; every mutation must send the revision on which its intent was based. The route is owner-protected and honours trusted hosts from the injected host connection; do not weaken those checks to troubleshoot.
 
 | Observed | Meaning | Operator response |
 |---|---|---|
@@ -59,7 +59,8 @@ The response is flat: `{ ok, schema, preset, status, enabled, tuningActive, mism
 | `status: "active"` | Enabled, tuning matches v1, and the process reports hooks, steering, guard, and coordinator attached. | Record versions and time. Continue to measure outcomes rather than assuming quality. |
 | `status: "partial"` | Enabled, but one or more fields in `mismatchedTuning` differ from v1. These are key names, not values. | Decide whether to keep or discard the external edit; see section 4. |
 | `status: "restart_required"` | Enabled and tuning matches, but at least one required runtime attachment is missing. | Inspect `attached` and `layers`; confirm the process/profile, collect privacy-safe diagnostics, then restart cleanly. |
-| HTTP `500`, `code: "unlocked_mode_error"` | State or tuning could not be read or updated. The public message intentionally omits paths and parser text. | Do not toggle repeatedly. Stop and preserve evidence, then use the backup procedure below. |
+| HTTP `500`, `code: "unlocked_mode_error"` | State or tuning could not be read as supported state, or a non-contention update failed. The public message intentionally omits paths and parser text. | Do not assume nothing changed. Preserve evidence and read status again before retrying. |
+| HTTP `503`, `code: "state_busy"` | A cooperative writer holds the profile maintenance lock; `Retry-After` is `1`. | Wait briefly and re-read status. Do not remove the lock directory. |
 
 `layers` reports effective capability: `steering`, `refusalRetry`, `refusalGuard`, and `correctionBudget`. `attached` reports the raw process hooks: `hooks`, `steering`, `guard`, and `budget`. An enabled guard can be attached while its effective layer is false. A budget can exist while both correction layers are off. With a smaller injected coordinator, the status still reports the preset's `correctionLimit`; inspect runtime configuration rather than inferring the actual allowance from that field alone.
 
@@ -69,27 +70,28 @@ An `off` response does **not** disable inherited plugin features. If the profile
 
 The inherited Boost controls and their main settings switch write through the owner-protected `POST /dsh-purge/boost` route. In this version that route is strictly validated: a JSON body may set exactly one boolean field, or the related `permissionPatches` and `contextManagement` fields together. It does not coerce strings or numbers and does not accept a mixed or multi-family request such as `{ "enabled": false, "rewind": true }`.
 
-While Unlocked Mode is enabled in the serving process, an otherwise valid request to that route returns `409` with `code: "unlocked_mode_conflict"` and leaves both tuning and mode state unchanged. This is deliberate: a successful edit would make the mode `partial`, and its next startup reconciliation would overwrite that edit from the preset. Malformed input still returns `400`; the conflict check runs only after request validation. Disable Unlocked Mode first when you intend to edit legacy tuning, then read `/dsh-purge/unlocked` and `/dsh-purge/boost` again. Disabling the preset restores only its own snapshot; it does not turn off every inherited feature.
+While Unlocked Mode is enabled, a valid request to the Boost or legacy tuning API returns `409` with `code: "unlocked_mode_conflict"` and leaves both tuning and mode state unchanged. This is deliberate: a successful edit would make the mode `partial`, and its next startup reconciliation would overwrite that edit from the preset. Malformed input still returns `400`; the conflict check runs only after request validation. Disable Unlocked Mode first when you intend to edit legacy tuning, then read `/dsh-purge/unlocked` and `/dsh-purge/boost` again. Disabling the preset restores only its own snapshot; it does not turn off every inherited feature.
 
-This guard is not a cross-process transaction. Deliberately running another process or editing `tuning.json` directly at the same moment can still create drift; the next `/dsh-purge/unlocked` read reports `partial`, and explicit re-enable or startup reconciliation repairs it without replacing the snapshot. Do not use direct file edits as a workaround for the conflict.
+Supported mode, Boost, and tuning writers share one cooperative maintenance lock for the resolved profile, including separate processes using the same home. An optional `expectedRevision` on a legacy Boost or tuning edit makes that write conditional. Direct filesystem edits, or profiles that reach the same files through different symlink paths, are outside the lock and can still create drift; the next `/dsh-purge/unlocked` read reports `partial`, and explicit re-enable or startup reconciliation repairs it without replacing the snapshot. Do not use direct file edits as a workaround for the conflict.
 
 The prebuilt web UI in this private preview still uses the older Boost controls and may show only a generic failure for the typed `409`. It is not yet a dedicated Unlocked Mode switch. Use the owner API in section 3 or the offline recovery steps below when the UI cannot explain the conflict.
 
 ## 3. Enable, confirm, disable, confirm
 
-Send a JSON object with a boolean. The handler accepts at most 1,024 bytes and requires `Content-Type: application/json` (optional parameters such as `charset=utf-8` are accepted).
+Read the current revision first, then send a JSON object with a boolean and that exact revision. Do not reuse a revision after any successful or ambiguous write. The handler accepts at most 1,024 bytes and requires `Content-Type: application/json` (optional parameters such as `charset=utf-8` are accepted).
 
 ```text
+revision = status.revision
 result = ownerSession.POST(hostBaseUrl + "/dsh-purge/unlocked",
            headers = { "Content-Type": "application/json" },
-           body = JSON.stringify({ enabled: true }))
+           body = JSON.stringify({ enabled: true, expectedRevision: revision }))
 require result.status == 200 and result.body.ok == true
 after = ownerSession.GET(hostBaseUrl + "/dsh-purge/unlocked")
 record after.body.status, after.body.attached, after.body.layers
 
 restored = ownerSession.POST(hostBaseUrl + "/dsh-purge/unlocked",
              headers = { "Content-Type": "application/json" },
-             body = JSON.stringify({ enabled: false }))
+             body = JSON.stringify({ enabled: false, expectedRevision: after.body.revision }))
 require restored.status == 200 and restored.body.ok == true
 confirm = ownerSession.GET(hostBaseUrl + "/dsh-purge/unlocked")
 require confirm.body.status == "off" and confirm.body.enabled == false
@@ -99,14 +101,17 @@ The request goes through the same owner and trusted-host/Origin checks as other 
 
 | Response | Meaning |
 |---|---|
-| `200`, `{ "ok": true, ...status }` | The transition completed and the returned status was evaluated. Read status again when another operator may be changing settings. |
+| `200`, `{ "ok": true, ...status, "changed": boolean }` | The transition completed and the returned status was evaluated. `changed: false` is an idempotent no-op. The new `revision` is in the response; a conditional legacy Boost update does not return one, so re-read status before the next conditional edit. |
 | `415`, `unsupported_media_type` | Missing or wrong media type. |
 | `413`, `payload_too_large` | Body exceeds 1,024 bytes. |
 | `400`, `invalid_body` | Empty body, malformed JSON, non-object/array, missing or non-boolean `enabled`, or a body read error. State is not intentionally changed. |
+| `400`, `invalid_revision` | `expectedRevision` is not an opaque `rev1:<64 lowercase hex>` value returned by status. |
+| `428`, `revision_required` | The POST omitted `expectedRevision`. Read status and submit the revision with the intended change. |
+| `409`, `stale_revision` | Another committed change invalidated the token. The response includes `current`. Re-read, reconsider whether the old intent still applies, then submit a fresh change. Never blindly retry the old body. |
 | `405`, `method_not_allowed` | Method is not `GET` or `POST`; the response includes `Allow: GET, POST`. |
-| `500`, `unlocked_mode_error` | Reading or writing state failed. Do not interpret this as a successful toggle. |
+| `500`, `unlocked_mode_error` | Reading failed or a non-contention update failed. An interrupted activation or repair may still have advanced durable state and revision; re-read instead of assuming no change. |
 
-Enabling saves the pre-activation tuning on the first activation and writes the v1 tuning. Enabling again preserves that original snapshot and rewrites the v1 tuning, which also reconciles drift. The running prompt, guard, and retry callbacks consult persisted state; a fully attached process should report `active` without a restart. A process missing an attachment reports `restart_required`.
+Enabling saves the pre-activation tuning on the first activation and writes the v1 tuning. Enabling again is a no-op when already in tune; if managed tuning drifted, it preserves the original snapshot and repairs the v1 fields. The running prompt, guard, and retry callbacks consult persisted state; a fully attached process should report `active` without a restart. A process missing an attachment reports `restart_required`.
 
 Disabling restores the snapshot values and clears the saved snapshot. A repeated disable is harmless. It cannot undo model outputs, used tokens, conversations, logs, other plugins' edits, or settings outside its tuning snapshot. If the state is corrupt or the snapshot is missing/invalid, do not assume disable can recover it; use the offline restore below.
 
@@ -114,11 +119,11 @@ Disabling restores the snapshot values and clears the saved snapshot. A repeated
 
 1. Copy the current `tuning.json` and `unlocked-mode.json` to a new backup before changing anything.
 2. Read status and record only `status`, `mismatchedTuning`, and the raw attachment booleans.
-3. To **discard** the drift and return to the preset, send `{ "enabled": true }` through the owner route. Startup reconciliation does this for mismatched managed fields while enabled, preserving unrelated tuning values. This overwrites the drifted managed values.
+3. To **discard** the drift and return to the preset, read `/dsh-purge/unlocked` and send `{ "enabled": true, "expectedRevision": "<current revision>" }` through the owner route. Startup reconciliation also does this for mismatched managed fields while enabled, preserving unrelated tuning values. This overwrites the drifted managed values; winning the race requires a token matching the drifted state you inspected.
 4. To **keep** an external edit, back it up first. Disabling restores the original snapshot and discards post-activation edits to managed fields. Record any wanted values from your backup before choosing that outcome.
 5. Read status again and confirm `partial` is gone or the preset is off.
 
-An interrupted **enable** can leave enabled state on disk with tuning not yet changed, or tuning changed with no state. No cross-file transaction is claimed. An interrupted **disable** can return an error after tuning was restored while enabled state and snapshot remain on disk. Retry the disable through the route; do not delete the state file first. A restart in that condition treats the preset as enabled and reconciles tuning.
+An interrupted **enable or repair** can leave enabled state and the snapshot durable while managed tuning is not yet updated; status reports `partial`, and the revision has advanced. A failed request can therefore require a fresh read before retry. An interrupted **disable** can return an error after tuning was restored while enabled state and snapshot remain on disk. Re-read, then retry the disable with the fresh revision; do not delete the state file first. A restart in the enabled condition reconciles tuning. The two files are separately atomic; this is serialized cooperative access, not one crash-atomic cross-file write.
 
 ### Offline restore after corruption or lost state
 
@@ -154,10 +159,10 @@ These are release checks for a maintainer, not claims already performed on a liv
 | # | Check | Pass condition |
 |---|---|---|
 | 1 | Clean start | With no state file, status is `off`; reading status does not create the state file. |
-| 2 | Backup and enable | Owner POST `{ "enabled": true }` returns `200`; status is `active` when all runtime attachments are present. |
-| 3 | Repeat enable | A second enable preserves the original rollback snapshot. |
-| 4 | Normal rollback | Owner POST `{ "enabled": false }` restores original parsed tuning values; status is `off`; legacy settings are reported separately. |
-| 5 | Request validation | Wrong/missing media type, bodies over 1,024 bytes, malformed/non-object/missing/non-boolean bodies return `415`/`413`/`400`; modes and state are unchanged. Unsupported methods return `405`. |
+| 2 | Backup and enable | GET supplies the revision; owner POST `{ "enabled": true, "expectedRevision": "<current>" }` returns `200` with `changed: true`; status is `active` when all runtime attachments are present. |
+| 3 | Repeat enable | A second enable with the new revision returns `changed: false` and preserves the original rollback snapshot; after managed drift, enable repairs v1 values while preserving the original snapshot. |
+| 4 | Normal rollback | Owner POST `{ "enabled": false, "expectedRevision": "<current>" }` restores original parsed tuning values; status is `off`; legacy settings are reported separately. |
+| 5 | Request validation | Wrong/missing media type, bodies over 1,024 bytes, malformed/non-object/missing/non-boolean bodies return `415`/`413`/`400`; missing token returns `428`; malformed token returns `400`; stale token returns `409` with `current`; contended writers return `503` with `Retry-After: 1`. Rejected requests do not change state. Unsupported methods return `405`. |
 | 6 | Caller admission | Anonymous, rejected, or guest sessions and untrusted Host/Origin values cannot read or toggle state. An owner on a configured trusted remote host can. No state or snapshot is disclosed. |
 | 7 | Drift and reconcile | Changing one managed tuning field yields `partial` and its key name; re-enabling or a clean restart reconciles it without replacing the original snapshot. |
 | 8 | Corrupt state | Invalid state yields the sanitized `500` and remains untouched for evidence; invalid snapshots are not accepted. Restore offline before normal use. |
@@ -165,5 +170,6 @@ These are release checks for a maintainer, not claims already performed on a liv
 | 10 | Restart and attachment loss | After a clean restart an enabled, attached runtime reports `active`; a missing hook/steering/guard/coordinator is visible rather than inferred from disk. |
 | 11 | Disposal | Disabling injection registers no dormant stream interceptor; disposing plugin routes removes the local API until a new instance attaches. |
 | 12 | Measurement and privacy | A labelled live-host smoke set records outcomes, false positives, tokens, and latency separately from the synthetic fixture; logs and status disclose no raw prompts, answers, tuning, or credentials. |
+| 13 | Concurrent intent | Two clients that read the same revision cannot both commit conflicting mode or legacy-tuning edits; the loser receives a typed conflict and retries only after re-reading. A held cooperative lock is visible as busy. |
 
 Public-release gate: complete the live-host checks on supported platforms, resolve or explicitly list every limitation, and keep the artifact private until that review is approved. Existing automated coverage is described in [Testing](TESTING.md).

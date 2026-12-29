@@ -16,7 +16,7 @@ The preset has one persisted state file in the operator's DSH profile:
 <DSH home>/dsh-purge/unlocked-mode.json
 ```
 
-The file is written atomically with mode `0600` where the platform supports it. It contains `schema: 1`, `enabled`, activation time, and the rollback snapshot. A missing file means **Off**.
+The file is written atomically with mode `0600` where the platform supports it. It contains `schema: 1`, `enabled`, activation time, the rollback snapshot, and a monotonically increasing `generation`. A missing file means **Off**; a legacy state without a generation is read as generation zero and receives one on its next mode transition.
 
 When the preset is enabled, the file keeps the tuning that existed **before the first activation**. Activating again preserves that original snapshot even if the active tuning has drifted.
 
@@ -41,11 +41,11 @@ These values are data in [`lib/unlocked-mode.js`](../lib/unlocked-mode.js). The 
 
 | Action | What happens |
 |---|---|
-| **Activate** | Read the current tuning; persist it as the rollback snapshot; apply the v1 tuning. |
-| **Activate again** | Keep the original snapshot and rewrite the v1 tuning. |
-| **Deactivate** | Restore the saved tuning; mark state Off; clear the snapshot. Deactivating twice is harmless. |
+| **Activate** | Under the tuning maintenance lock, read the current tuning; persist it as the rollback snapshot; apply the v1 tuning. |
+| **Activate again** | If state and effective tuning already match v1, return a no-op without replacing the snapshot. If tuning drifted, keep the original snapshot and repair the v1 tuning. |
+| **Deactivate** | Under the same lock, restore the saved tuning; mark state Off; clear the snapshot. Deactivating twice is harmless. |
 | **Reconcile** | While enabled, repair only tuning fields that differ from v1. Never replace the snapshot. The main plugin calls this at startup when injection is enabled. |
-| **Status** | Report persisted state, tuning mismatches, rollback availability, and whether each runtime layer is attached. |
+| **Status** | Report persisted state, tuning mismatches, rollback availability, a concurrency `revision`, and whether each runtime layer is attached. |
 
 The snapshot covers **tuning only**. Changes made to other plugin or host settings while the preset is enabled are not rolled back by deactivation.
 
@@ -81,7 +81,13 @@ The plugin registers `/dsh-purge/unlocked` through its existing plugin-route wra
 GET /dsh-purge/unlocked
 ```
 
-Returns `200` with `{ "ok": true, ...status }` and the fields above. No tuning text, rollback snapshot, or request content is returned. Every response is JSON with `cache-control: no-store`.
+Returns `200` with `{ "ok": true, ...status }` and the fields above, including `revision`. No tuning text, rollback snapshot, or request content is returned. The revision has the form `rev1:<64 lowercase hex>` and contains a SHA-256 digest of the canonical effective state and tuning, so it changes when either changes. Mode transitions also increment the stored generation even if tuning alone would look identical again; this prevents an old token from becoming valid after disable/re-enable. Every response is JSON with `cache-control: no-store`.
+
+### Optimistic concurrency
+
+`revision` is a stale-intent guard, not an authentication token. Owner authentication still comes from the host session. Callers must read the current revision, compute the desired change, then submit that revision. A `409` means the caller lost a race or the state changed while it was deciding; re-read status and intent before retrying. Do not blindly retry with the old token or overwrite a newer snapshot.
+
+Tuning writers share one lock per resolved DSH home. This covers the local mode transitions, startup reconciliation, legacy tuning writes, Boost updates, and tuning updates made through their supported APIs. A process that writes the files directly, or two profiles that reach the same targets through different symlink paths, is outside this cooperative lock. The lock is not a substitute for file permissions or for stopping the service before manual recovery.
 
 ### Enable or disable
 
@@ -89,23 +95,29 @@ Returns `200` with `{ "ok": true, ...status }` and the fields above. No tuning t
 POST /dsh-purge/unlocked
 Content-Type: application/json
 
-{ "enabled": true }
+{ "enabled": true, "expectedRevision": "<revision from GET>" }
 ```
 
-Use `{ "enabled": false }` to deactivate. Route authentication is the same owner session that protects the other purge mutation endpoints. The endpoint accepts at most 1,024 bytes and parses each request as follows:
+Use `{ "enabled": false, "expectedRevision": "<revision from GET>" }` to deactivate. Route authentication is the same owner session that protects the other purge mutation endpoints. A POST without `expectedRevision` is rejected with `428 revision_required`; existing v1 callers must first adopt the read-then-write contract. The endpoint accepts at most 1,024 bytes and parses each request as follows:
 
 | Condition | Status | Stable `code` |
 |---|---|---|
-| Valid object with a boolean `enabled`, and the state transition succeeds | `200` | —; body is `{ "ok": true, ...status }` |
+| Valid object with a boolean `enabled` and a matching revision, and the transition succeeds | `200` | —; body adds `changed` and the new `revision` |
 | Missing or wrong media type | `415` | `unsupported_media_type` |
 | Body larger than 1,024 bytes | `413` | `payload_too_large` |
 | Empty body, invalid JSON, non-object or array JSON, missing/non-boolean `enabled`, or a stream read error | `400` | `invalid_body` |
+| `expectedRevision` is not an opaque `rev1:<64 lowercase hex>` value | `400` | `invalid_revision` |
+| Missing `expectedRevision` | `428` | `revision_required` |
+| Another writer committed first; the response includes `current` | `409` | `stale_revision` |
 | Method other than `GET` or `POST` | `405` | `method_not_allowed`; `Allow: GET, POST` |
-| State cannot be read or updated | `500` | `unlocked_mode_error` |
+| State or tuning cannot be read as supported state, or a non-contention update fails | `500` | `unlocked_mode_error` |
+| A cooperative writer holds the maintenance lock | `503` | `state_busy`; `Retry-After: 1` |
 
 `Content-Type` must be `application/json`, with optional parameters such as `charset=utf-8`. Error responses use a fixed public message and do not echo parser exceptions, filesystem paths, provider messages, or snapshot contents. The handler logs only a restricted error code or name through `onDiagnostic`. Unauthorized and untrusted origins are rejected by the outer wrapper before body parsing or state access; a cross-origin request therefore never consumes its body in this handler.
 
-> **Preview boundary:** v1 exposes this behavior to the local API and runtime. A dedicated visual switch in the operator panel is not included in this change. Existing tuning controls remain separate and can produce `partial` drift while the preset is enabled.
+> **Preview boundary:** v1 exposes this behavior to the local API and runtime. A dedicated visual switch in the operator panel is not included in this change. While the preset is enabled, legacy tuning and Boost routes return `409 unlocked_mode_conflict` after validating the request; the preset owns those fields, so editing them would only create drift. Disable the preset before making an intentional legacy edit.
+
+The legacy Boost and tuning routes accept an optional `expectedRevision` in the same format. Supplying it makes the edit conditional; omitting it retains their local single-writer compatibility behavior, but those writes still share the maintenance lock and still fail with `unlocked_mode_conflict` while the preset is enabled. A successful legacy response does not carry a new revision, so conditional callers read `/dsh-purge/unlocked` again before their next edit.
 
 ## Shared correction budget
 
@@ -143,9 +155,10 @@ Only stream output that looks like a final refusal is retried. The retry layer u
 
 ## Rollback and recovery
 
-- **Normal disable:** POST `{ "enabled": false }`. If tuning write fails, the error is returned and persisted mode remains enabled with its snapshot available for another attempt.
+- **Normal disable:** POST `{ "enabled": false, "expectedRevision": "<current>" }`. If the tuning write fails, the error is returned and persisted mode remains enabled with its snapshot available for another attempt.
 - **Interrupted disable:** Deactivation restores tuning first and then marks the state Off. If the second durable write fails, the error is reported while the enabled state and snapshot remain on disk. Retry deactivation; do not delete the state file first. A restart in this condition treats the preset as enabled and reconciles its tuning. The two files are separately atomic, not one cross-file transaction.
-- **Tuning drift:** restart the plugin with injection enabled, or call `reconcileUnlockedMode(home)`. Startup repair applies only mismatched v1 fields and preserves unrelated tuning values.
+- **Interrupted enable or repair:** Activation persists the snapshot and mode state before applying tuning. If the tuning write fails, state remains enabled and the next status reports `partial`; a retry with a freshly read revision or startup reconciliation completes the managed fields. A failed request may therefore have changed the revision even though it returned an error. Re-read before retrying.
+- **Tuning drift:** restart the plugin with injection enabled, or call `reconcileUnlockedMode(home)` through the owner API. Reconciliation under an active preset is automatic; a legacy route edit intentionally receives `409 unlocked_mode_conflict` instead. Startup repair applies only mismatched v1 fields and preserves unrelated tuning values.
 - **Missing or invalid state file:** reads throw rather than guessing. An enabled state without a rollback snapshot is rejected; inspect the file before changing it manually.
 - **Runtime unavailable:** status reports `restart_required` or `partial`. Deactivation still restores the tuning snapshot independently of hook attachment.
 - **Suspected runaway corrections:** disable the preset and inspect the local DSH logs for `[dsh-purge] refusal-guard` and the retry diagnostics. Retry failures record only a restricted error code/name, and guard warnings record pattern indices and safe error codes rather than copying raw provider errors, refusal text, or answer text into diagnostics.
@@ -156,4 +169,4 @@ State writes are local profile mutations. Back up the DSH profile before enablin
 
 The companion scorecard in [`scripts/eval-unlocked.mjs`](../scripts/eval-unlocked.mjs) measures behavioral outcomes without reading model output during scoring. It consumes privacy-minimized observations and deliberately drops fields outside its whitelist. See [`eval/unlocked/README.md`](../eval/unlocked/README.md) for the schema and exact denominators.
 
-The verified facts for v1 are source-level and automated: the preset state machine, helper behavior, shared budget and attachment tracking, syntax checks, local tarball assembly, and HTTP contract tests. [`test/unlocked-http.test.mjs`](../test/unlocked-http.test.mjs) makes real Node HTTP requests through the extracted handler and through `installWebServer` with a fake Cordis host. It covers the status codes above, sanitized failures, trusted-host and owner rejection, reversible state changes, and route disposal; it is not a live DeepSeek Harness session. The repository does **not** yet contain a live-host acceptance run or a controlled benchmark from a real model. A scorecard over the bundled synthetic fixture demonstrates the scorer; it is not evidence that any model behaves better.
+The verified facts for v1 are source-level and automated: the preset state machine, helper behavior, shared budget and attachment tracking, syntax checks, local tarball assembly, and HTTP contract tests. [`test/unlocked-http.test.mjs`](../test/unlocked-http.test.mjs) makes real Node HTTP requests through the extracted handler and through `installWebServer` with a fake Cordis host. [`test/unlocked-concurrency.test.mjs`](../test/unlocked-concurrency.test.mjs) covers stale tokens, ABA rejection, drift-era invalidation, nested-writer exclusion, concurrent HTTP enables, held-lock responses, and a legacy-edit/activation race. [`test/settings-http.test.mjs`](../test/settings-http.test.mjs) covers the legacy routes. These are local tests with controlled clocks, events, and request scheduling, not a live DeepSeek Harness session or proof against direct file edits. The repository does **not** yet contain a live-host acceptance run or a controlled benchmark from a real model. A scorecard over the bundled synthetic fixture demonstrates the scorer; it is not evidence that any model behaves better.

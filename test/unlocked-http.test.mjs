@@ -152,11 +152,12 @@ test("real HTTP requests expose status, activate reversibly, and restore the ori
   assert.equal(initial.json.ok, true);
   assert.equal(initial.json.status, "off");
   assert.equal(initial.json.enabled, false);
+  assert.match(initial.json.revision, /^rev1:[0-9a-f]{64}$/);
 
   const enabled = await request({
     method: "POST",
     headers: { "content-type": "application/json; charset=utf-8" },
-    body: JSON.stringify({ enabled: true }),
+    body: JSON.stringify({ enabled: true, expectedRevision: initial.json.revision }),
   });
   assert.equal(enabled.status, 200);
   assert.equal(enabled.json.ok, true);
@@ -165,23 +166,29 @@ test("real HTTP requests expose status, activate reversibly, and restore the ori
   assert.equal(enabled.json.tuningActive, true);
   assert.equal(enabled.json.snapshotPresent, true);
   assert.equal(enabled.json.correctionLimit, 4);
+  assert.equal(enabled.json.changed, true);
+  assert.notEqual(enabled.json.revision, initial.json.revision);
   assert.deepEqual(enabled.json.layers, {
     steering: true,
     refusalRetry: true,
     refusalGuard: true,
     correctionBudget: true,
   });
-  assert.equal((await request()).json.status, "active");
+  const active = await request();
+  assert.equal(active.json.status, "active");
+  assert.equal(active.json.revision, enabled.json.revision, "status exposes the token for the next write");
 
   const disabled = await request({
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ enabled: false }),
+    body: JSON.stringify({ enabled: false, expectedRevision: active.json.revision }),
   });
   assert.equal(disabled.status, 200);
   assert.equal(disabled.json.ok, true);
   assert.equal(disabled.json.status, "off");
   assert.equal(disabled.json.enabled, false);
+  assert.equal(disabled.json.changed, true);
+  assert.notEqual(disabled.json.revision, active.json.revision);
   assert.deepEqual(readTuning(home), original);
   assert.deepEqual(diagnostics, []);
 });
@@ -279,7 +286,7 @@ test("state failures return a stable sanitized error while the HTTP server stays
   const write = await request({
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: '{"enabled":true}',
+    body: JSON.stringify({ enabled: true, expectedRevision: `rev1:${"a".repeat(64)}` }),
   });
   assert.equal(write.status, 500);
   assert.deepEqual(write.json, {
@@ -289,7 +296,7 @@ test("state failures return a stable sanitized error while the HTTP server stays
   });
   assert.equal(write.raw.includes(home), false);
   assert.equal(fs.readFileSync(file, "utf8"), corrupt);
-  assert.deepEqual(diagnostics, ["Error", "Error"]);
+  assert.deepEqual(diagnostics, ["unlocked_mode_unreadable", "unlocked_mode_unreadable"]);
 });
 
 test("a failing home resolver is logged by category only and cannot leak its message", async (t) => {
@@ -431,7 +438,7 @@ test("the installed plugin route composes origin and owner admission before togg
   const enabled = await request({
     method: "POST",
     headers: { ...json, ...owner },
-    body: '{"enabled":true}',
+    body: JSON.stringify({ enabled: true, expectedRevision: status.json.revision }),
   });
   assert.equal(enabled.status, 200);
   assert.equal(enabled.json.status, "active");
@@ -441,7 +448,7 @@ test("the installed plugin route composes origin and owner admission before togg
   const invalid = await request({
     method: "POST",
     headers: { ...json, ...owner },
-    body: '{"enabled":"false"}',
+    body: JSON.stringify({ enabled: "false", expectedRevision: enabled.json.revision }),
   });
   assert.equal(invalid.status, 400);
   assert.equal(readUnlockedMode(mounted.home).enabled, true, "invalid input must not disable or alter mode");
@@ -449,7 +456,7 @@ test("the installed plugin route composes origin and owner admission before togg
   const disabled = await request({
     method: "POST",
     headers: { ...json, ...owner },
-    body: '{"enabled":false}',
+    body: JSON.stringify({ enabled: false, expectedRevision: enabled.json.revision }),
   });
   assert.equal(disabled.status, 200);
   assert.equal(disabled.json.status, "off");

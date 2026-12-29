@@ -315,10 +315,12 @@ test("Unlocked Mode blocks conflicting legacy edits until it is explicitly disab
   const mounted = mountPluginRoutes(t);
   const boost = await withServer(t, mounted.routes.get("/dsh-purge/boost"));
   const unlocked = await withServer(t, mounted.routes.get("/dsh-purge/unlocked"));
+  const off = await unlocked({ headers: owner });
+  assert.equal(off.status, 200);
   const enabled = await unlocked({
     method: "POST",
     headers: { ...owner, ...json },
-    body: '{"enabled":true}',
+    body: JSON.stringify({ enabled: true, expectedRevision: off.json.revision }),
   });
   assert.equal(enabled.status, 200);
   assert.equal(enabled.json.status, "active");
@@ -340,11 +342,11 @@ test("Unlocked Mode blocks conflicting legacy edits until it is explicitly disab
     });
     assert.equal(blocked.status, 409, JSON.stringify(patch));
     assert.equal(blocked.headers["cache-control"], "no-store");
-    assert.deepEqual(blocked.json, {
-      ok: false,
-      code: "unlocked_mode_conflict",
-      error: "Disable Unlocked Mode before changing these settings.",
-    });
+    assert.equal(blocked.json.ok, false);
+    assert.equal(blocked.json.code, "unlocked_mode_conflict");
+    assert.equal(blocked.json.error, "Disable Unlocked Mode before changing these settings.");
+    assert.equal(blocked.json.revision, enabled.json.revision);
+    assert.equal(blocked.json.status, "active");
     assert.deepEqual(readTuning(mounted.home), activeTuning);
     assert.equal(readUnlockedMode(mounted.home).enabled, true);
   }
@@ -369,7 +371,7 @@ test("Unlocked Mode blocks conflicting legacy edits until it is explicitly disab
   const disabled = await unlocked({
     method: "POST",
     headers: { ...owner, ...json },
-    body: '{"enabled":false}',
+    body: JSON.stringify({ enabled: false, expectedRevision: enabled.json.revision }),
   });
   assert.equal(disabled.status, 200);
   assert.equal(disabled.json.status, "off");

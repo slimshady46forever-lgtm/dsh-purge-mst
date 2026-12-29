@@ -27,6 +27,9 @@ No public release has been published.
 - HTTP and handler-level tests for Boost settings, including malformed and oversized bodies, repeated-family rejection, media types, auth, fixed-shape success replies, mode conflict, and sanitized dependency failures.
 - Operator runbook for Unlocked Mode backup, status interpretation, owner-route recovery, privacy-safe diagnostics, and disposable-profile acceptance checks. Its operator-experience outline came from a Claude Duet draft for a refusal-retry-free settings surface; maintainers adapted every procedure to the actual v1 implementation and did not accept the draft's unverified paths or proposed API shape.
 - Accessibility-oriented [settings control design](docs/UI_DESIGN.md) for a future Unlocked Mode switch. Claude Duet supplied a draft from a scoped brief without repository access; maintainers adapted it to the actual status contract, added backend race limits, and left implementation and assistive-technology testing pending.
+- Optimistic concurrency for local Unlocked Mode mutations: status includes an opaque content-digest `revision`, every POST requires `expectedRevision`, and stale attempts receive `409 stale_revision` with the current status. A persisted generation prevents an old token from becoming valid again after a round trip.
+- One cooperative tuning maintenance lock for mode transitions, startup reconciliation, legacy tuning edits, and Boost updates. Busy writers receive typed `503 state_busy` responses with `Retry-After: 1`; a held lock is tested not to alter mode or tuning.
+- Concurrency regression coverage for stale intent, ABA replay, drift-era token invalidation, nested writers, simultaneous HTTP enables, held-lock responses, and an edit/activation race.
 
 ### Changed
 
@@ -41,6 +44,8 @@ No public release has been published.
 - Provider failures after a successful recovery attempt are propagated rather than swallowed; failed attempts that produced no recovered output still receive the documented local fallback.
 - The Unlocked Mode evaluator enforces strict JSON types for numeric counters, text fields, and gates. It rejects fractions, coercible strings, nulls, negatives, and malformed required fields instead of silently rounding or defaulting them.
 - Plugin activation with injection disabled no longer registers a dormant `llm/stream` listener; its owner routes remain available and disposable.
+- **Breaking for direct v1 HTTP clients:** `POST /dsh-purge/unlocked` now requires `expectedRevision` from a preceding GET and returns `200` with `changed` and the new revision. Requests without it receive `428 revision_required`; OpenAPI-style or scripted callers must read before writing. `/dsh-purge/boost` remains compatible without the optional token.
+- Legacy Boost and tuning writes are rejected with `409 unlocked_mode_conflict` while the preset owns those fields, rather than allowing an edit to create drift. The optional `expectedRevision` on legacy writes makes them conditional without changing the tokenless local compatibility shape.
 
 ### Fixed
 
