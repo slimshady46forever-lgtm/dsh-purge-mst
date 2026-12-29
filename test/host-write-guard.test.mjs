@@ -45,13 +45,14 @@ async function withServer(t, handler) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const address = server.address();
-  return (pathname, payload) => new Promise((resolve, reject) => {
+  return (pathname, payload, options = {}) => new Promise((resolve, reject) => {
     const body = Buffer.from(payload);
     const outgoing = http.request({
       host: "127.0.0.1",
       port: address.port,
       path: pathname,
       method: "POST",
+      ...(options.agent ? { agent: options.agent } : {}),
       headers: {
         authorization: "Bearer owner",
         "content-type": "application/json",
@@ -59,12 +60,20 @@ async function withServer(t, handler) {
       },
     }, (incoming) => {
       const chunks = [];
+      const remotePort = incoming.socket?.remotePort ?? null;
       incoming.on("data", (chunk) => chunks.push(chunk));
       incoming.on("end", () => {
         const raw = Buffer.concat(chunks).toString("utf8");
         let json = null;
         try { json = JSON.parse(raw); } catch { /* non-JSON and empty responses remain inspectable */ }
-        resolve({ status: incoming.statusCode, headers: incoming.headers, raw, json });
+        resolve({
+          status: incoming.statusCode,
+          headers: incoming.headers,
+          raw,
+          json,
+          reusedSocket: Boolean(outgoing.reusedSocket),
+          remotePort,
+        });
       });
     });
     outgoing.on("error", reject);
@@ -72,7 +81,8 @@ async function withServer(t, handler) {
   });
 }
 
-function mountPluginRoutes(t, reapplyLockOptions = {}) {
+function mountPluginRoutes(t, reapplyLockOptions) {
+  const guardOptions = reapplyLockOptions ?? { reapplyLockBase: temporaryBase(t) };
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-purge-host-http-"));
   const previousHome = process.env.DSH_HOME;
   process.env.DSH_HOME = home;
@@ -122,7 +132,7 @@ function mountPluginRoutes(t, reapplyLockOptions = {}) {
     steeringAttached: true,
     guardAttached: true,
     coordinator: {},
-    reapplyLockOptions,
+    reapplyLockOptions: guardOptions,
   });
   t.after(() => cleanup?.());
   return routes;
@@ -302,6 +312,7 @@ test("a failed acquisition returns a fixed 503 with Retry-After and no task work
   let ran = 0;
   const secret = "C:\\private\\profile\\secret-token";
   const routes = mountPluginRoutes(t, {
+    reapplyLockBase: temporaryBase(t),
     acquireReapplyLock: () => { ran += 1; throw new Error(secret); },
   });
   const request = await withServer(t, (incoming, response) => {
@@ -426,6 +437,9 @@ test("operation failures use a frozen public mapping and input errors ignore mut
   const oversized = publicHttpInputFailure(new HttpInputError("request_too_large"));
   assert.equal(oversized.status, 413);
   assert.deepEqual(oversized.payload, { ok: false, code: "request_too_large", error: "Request body is too large." });
+  const nonObject = publicHttpInputFailure(new HttpInputError("json_object_required"));
+  assert.equal(nonObject.status, 400);
+  assert.deepEqual(nonObject.payload, { ok: false, code: "json_object_required", error: "Request body must be a JSON object." });
   invalid.code = "made_up";
   assert.equal(publicHttpInputFailure(invalid), null);
   assert.equal(publicHttpInputFailure(new Error("C:\\private\\secret")), null);
@@ -489,7 +503,7 @@ test("malformed JSON stays a fixed 400 across body-reading routes and invalid ma
   const routesReadingJson = [
     "/dsh-purge/inject-config", "/dsh-purge/hooks-deny", "/dsh-purge/override",
     "/dsh-purge/own-servers", "/dsh-purge/rewind", "/dsh-purge/update",
-    "/dsh-purge/rules", "/dsh-purge/skills",
+    "/dsh-purge/apply", "/dsh-purge/rules", "/dsh-purge/skills",
   ];
   const privateBody = '{"token":"C:\\\\private\\\\secret",';
   for (const pathname of routesReadingJson) {
@@ -524,6 +538,85 @@ test("the outer community handler returns fixed input failures without a Referen
     error: "The maintenance operation is not supported.",
   });
   assert.doesNotMatch(malformed.raw + unsupported.raw, /private|secret|token|ReferenceError|sendRouteFailure/i);
+});
+
+test("valid non-object JSON stays a fixed 400 on authenticated body-reading routes", async (t) => {
+  const routes = mountPluginRoutes(t);
+  const request = await withServer(t, (incoming, response) => {
+    const route = routes.get(String(incoming.url).split("?", 1)[0]);
+    if (!route) { response.writeHead(404); response.end(); return; }
+    return route(incoming, response);
+  });
+  const bodyRoutes = [
+    "/dsh-purge/inject-config", "/dsh-purge/hooks-deny", "/dsh-purge/override",
+    "/dsh-purge/own-servers", "/dsh-purge/rewind", "/dsh-purge/update",
+    "/dsh-purge/apply", "/dsh-purge/rules", "/dsh-purge/skills",
+  ];
+  const invalidShapes = ["null", "[]", "42", "true", '"private-sentinel"'];
+  for (const pathname of bodyRoutes) {
+    assert.ok(routes.has(pathname), `${pathname} is mounted`);
+    for (const body of invalidShapes) {
+      const response = await request(pathname, body);
+      assert.equal(response.status, 400, `${pathname} ${body}: ${response.status} ${response.raw}`);
+      assert.deepEqual(response.json, {
+        ok: false,
+        code: "json_object_required",
+        error: "Request body must be a JSON object.",
+      }, `${pathname} ${body}`);
+      assert.doesNotMatch(response.raw, /private-sentinel|TypeError|Cannot read properties/i);
+    }
+  }
+
+  const communityRoutes = mountCommunityRoute(t);
+  const requestCommunity = await withServer(t, (incoming, response) => {
+    const route = communityRoutes.get(String(incoming.url));
+    if (!route) { response.writeHead(404); response.end(); return; }
+    return route(incoming, response);
+  });
+  for (const body of invalidShapes) {
+    const response = await requestCommunity("/dsh-purge/community", body);
+    assert.equal(response.status, 400, `${body}: ${response.status} ${response.raw}`);
+    assert.deepEqual(response.json, {
+      ok: false,
+      code: "json_object_required",
+      error: "Request body must be a JSON object.",
+    }, body);
+    assert.doesNotMatch(response.raw, /private-sentinel|TypeError|Cannot read properties/i);
+  }
+});
+
+test("oversized apply input is drained, returns fixed 413, and keeps the connection and guard usable", async (t) => {
+  const routes = mountPluginRoutes(t);
+  const request = await withServer(t, (incoming, response) => {
+    const route = routes.get(String(incoming.url).split("?", 1)[0]);
+    if (!route) { response.writeHead(404); response.end(); return; }
+    return route(incoming, response);
+  });
+  const logs = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => { logs.push(args.map(String).join(" ")); };
+  t.after(() => { console.warn = originalWarn; });
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+  t.after(() => agent.destroy());
+
+  const oversizedBody = JSON.stringify({ content: "private-sentinel".repeat(40 * 1024) });
+  assert.ok(Buffer.byteLength(oversizedBody) > 512 * 1024);
+  const oversized = await request("/dsh-purge/apply", oversizedBody, { agent });
+  assert.equal(oversized.status, 413, oversized.raw);
+  assert.deepEqual(oversized.json, { ok: false, code: "request_too_large", error: "Request body is too large." });
+  assert.equal(oversized.headers["cache-control"], "no-store");
+  assert.equal(oversized.headers["content-type"], "application/json; charset=utf-8");
+  assert.doesNotMatch(oversized.raw, /private-sentinel|invalid_json|apply_failed|INTERNAL_ERROR/i);
+  assert.equal(logs.length, 0, logs.join("\n"));
+  assert.ok(oversized.remotePort, "the first response came from a live connection");
+
+  const malformed = await request("/dsh-purge/apply", '{"token":"private-sentinel",', { agent });
+  assert.equal(malformed.status, 400, malformed.raw);
+  assert.deepEqual(malformed.json, { ok: false, code: "invalid_json", error: "Request body must be valid JSON." });
+  assert.equal(malformed.reusedSocket, true, "the request used the keep-alive connection after the oversized body was drained");
+  assert.equal(malformed.remotePort, oversized.remotePort);
+  assert.doesNotMatch(malformed.raw, /private-sentinel|request_too_large|host_busy/i);
+  assert.equal(logs.length, 0, logs.join("\n"));
 });
 
 test("an unexpected mounted route failure logs only a machine code and returns fixed JSON", async (t) => {
