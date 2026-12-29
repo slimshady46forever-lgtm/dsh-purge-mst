@@ -73,6 +73,26 @@ The surrounding `verifyStagedAsar` function is pinned at source level for orderi
 | Hygiene | Curated docs and tooling contain no personal workspace path or live credential-shaped value |
 | Security/support | Vulnerability reporting guidance, templates, and archived manifest exist |
 
+### Unlocked Mode unit tests
+
+These use Node's built-in test runner and temporary directories only. They do not load a real model or alter the operator's active profile.
+
+| File | Isolated behavior under test |
+|---|---|
+| `test/turn-budget.test.mjs` | Unique/refundable stages, bounded shared coordinator, stale-session expiry, LRU bounds, and consistent stream/event session keys. |
+| `test/unlocked-mode.test.mjs` | Reversible activation with original snapshot retained, idempotent disable, drift detection and reconcile without losing rollback, explicit `active`/`partial`/`restart_required` status, and rejection of enabled-without-snapshot state. |
+| `test/refusal-retry.test.mjs` | Direct useful recovery, full corrective ladder order, budget-limited retry calls, and audit output that does not copy refusal text. |
+| `test/refusal-guard.test.mjs` | Live dynamic-mode disable, runtime-context messages not resetting an exhausted human turn, stream retry and idle guard sharing one budget, and refund/retry after a failed followup. |
+| `test/eval-unlocked.test.mjs` | Whitelist normalization, exact synthetic gate arithmetic, failure detection, and absent-cohort `null` metrics. |
+
+The synthetic scorecard run is a deterministic scorer test:
+
+```bash
+npm run eval:unlocked -- eval/unlocked/sample.synthetic.jsonl --format markdown
+```
+
+It must be described as **synthetic fixture verification**, never as a real-model benchmark. The full preset state machine and acceptance boundaries are in [Unlocked Mode](UNLOCKED_MODE.md); the observation schema is in [the evaluation guide](../eval/unlocked/README.md).
+
 ## What is deliberately not executed
 
 - No host installer, updater, or patch routine is run by `npm run check`.
@@ -80,6 +100,7 @@ The surrounding `verifyStagedAsar` function is pinned at source level for orderi
 - No real DSH profile, local bridge, registry, or external service is contacted.
 - No Electron application is launched to build or validate a live ASAR fixture.
 - No browser rendering test is performed for the prebuilt `client.js`.
+- No model provider is called by the new Unlocked Mode tests or scorecard, and no live-host route is invoked.
 
 This is intentional for a private-preview repository. It also means a green check is not permission to deploy to a daily profile.
 
@@ -97,6 +118,8 @@ Before a public release, run and record the following in a disposable environmen
 | Rollback after successful apply | Original files restored and host starts cleanly |
 | Web panel smoke test | Main panel opens; labels readable in English; diagnostics visible |
 | Drill opt-in | Disabled by default; stored data remains profile-local |
+| Unlocked Mode lifecycle | Preset snapshot retained, drift repaired, disable restores original tuning, status agrees with loaded hooks |
+| Unlocked Mode local API | Owner GET/POST succeeds; bad bodies are rejected; unauthorized or cross-origin callers cannot toggle the mode |
 
 For each run, store the commit, host version, operating system, command or UI steps, observed result, rollback result, and reviewer. Do not attach personal profile data.
 

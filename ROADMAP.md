@@ -12,9 +12,15 @@ DSH Purge MST is currently a **private preview**. This roadmap separates what th
 - [x] Guard against accidental npm publication.
 - [x] Add offline source validation and local-patch checks.
 - [x] Add a cross-platform read-only CI workflow.
+- [x] Land the Unlocked Mode v1 state machine, shared correction budget, local owner API, and privacy-minimized scorecard.
+- [x] Verify mode transitions, guard/retry coordination, and scorecard arithmetic with isolated Node.js tests.
 
 ## Before the first public release
 
+- [ ] Exercise `GET`/`POST /dsh-purge/unlocked` through a live owner-authenticated host session, including invalid bodies and unauthorized callers.
+- [ ] Run a disposable-profile acceptance test of enable, restart/reconcile, drift, disable, and snapshot restoration against a real DSH build.
+- [ ] Add a dedicated visual Unlocked Mode switch with state/restart feedback and confirm it cannot fight the tuning editors.
+- [ ] Produce a controlled, non-synthetic evaluation of refusal quality, false positives, correctness, retention, and cost against the legacy configuration; keep raw transcripts private.
 - [ ] Run the full check suite on a clean clone from the published private remote.
 - [ ] Enable branch protection and required CI checks.
 - [ ] Enable private vulnerability reporting and any available secret scanning.

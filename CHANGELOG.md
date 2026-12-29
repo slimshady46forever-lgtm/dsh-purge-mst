@@ -17,6 +17,10 @@ No public release has been published.
 - Node.js tests for repository invariants, release safety, and isolated behavior of the fork-specific helpers.
 - Read-only GitHub Actions checks on Ubuntu and Windows, plus grouped Dependabot updates.
 - Local inspection packaging script that prints a SHA-256 checksum and never publishes.
+- **Unlocked Mode v1 (preview):** per-profile reversible preset with pre-activation tuning snapshot, startup reconciliation, explicit disk/runtime status, and owner-protected local status/toggle endpoint.
+- Shared per-turn correction coordinator for streaming refusal retry and idle guard, including runtime-context reset protection, budget exhaustion diagnostics, and refund of failed followups.
+- Privacy-minimized Unlocked Mode scorecard (`npm run eval:unlocked`) with synthetic fixture and documented observation schema; no claim of real-model performance is made.
+- Isolated tests for turn budgets, mode transitions, refusal retries and guard behavior, and scorecard gates.
 
 ### Changed
 
@@ -24,6 +28,19 @@ No public release has been published.
 - `private: true` blocks accidental registry publication during the preview.
 - Stale development commands that referenced an unavailable upstream monorepo were removed from maintained npm scripts.
 - Runtime, source, and documentation claims now distinguish parsed, checked, and live-host verified states.
+- Refusal retry diagnostics omit copied reply text from the structured audit event.
+- Refusal guard consults persisted mode state live when attached at boot, while legacy plugin configuration remains in effect when the preset is Off.
+- Refusal retry now treats plain-string system instructions as editable when appending the corrective nudge; structured content arrays retain their existing handling.
+- Tool-only or tool-carrying assistant rounds clear a stale refusal instead of triggering another corrective follow-up, including canonical tool-call stream chunks and nested message parts.
+- Provider failures after a successful recovery attempt are propagated rather than swallowed; failed attempts that produced no recovered output still receive the documented local fallback.
+- The Unlocked Mode evaluator enforces strict JSON types for numeric counters, text fields, and gates. It rejects fractions, coercible strings, nulls, negatives, and malformed required fields instead of silently rounding or defaulting them.
+
+### Fixed
+
+- Unreachable first retry: the production guard and retry coordinator now share an allowance large enough for the initial attempt plus the full four-stage escalation ladder.
+- Stale refusal after tool use: a tool-bearing round is recognized as handled even when the provider reports tools through stream deltas rather than message parts.
+- Incomplete streams presented as success: a tail error after recovery output no longer ends the stream cleanly without an error.
+- Measurement drift: scorecard inputs can no longer turn malformed values such as a numeric string or `null` into valid-looking zeros.
 
 ### Preserved from the custom packaged line
 

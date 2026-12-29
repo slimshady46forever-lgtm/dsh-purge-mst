@@ -76,8 +76,29 @@ These changes are exercised by source-level customization checks. They have not 
 - **Drill:** a local workbench for structured operational presets, saved runs, and evidence notes. It is opt-in and remains a separate package export.
 - **WebUI bridge:** optional local panel and API surfaces for browser-facing use.
 - **Compatibility and diagnostics:** helper paths for host detection, patch staging, and recovery.
+- **Unlocked Mode v1 (preview):** one reversible correction preset that coordinates tuning, streaming refusal retries, and the idle guard under a shared per-turn budget.
 
 Feature availability depends on the host build, installed dependencies, and selected profile. The package manifest is the authoritative list of exports; the inherited source remains the authority for individual feature behavior.
+
+## Unlocked Mode v1
+
+Unlocked Mode is the fork's first integrated product change on top of the inherited purge engine. It reduces conflicting switches to one persisted preset with explicit runtime status and rollback.
+
+- **One state:** `<DSH home>/dsh-purge/unlocked-mode.json` records the enabled state and a pre-activation tuning snapshot.
+- **Reversible activation:** enabling saves the existing tuning before applying the preset; disabling restores that snapshot. Repeated enable calls keep the original snapshot.
+- **Drift visibility:** startup reconciliation repairs the preset's tuning fields, while status distinguishes `off`, `active`, `partial`, and `restart_required`.
+- **Coordinated recovery:** streaming retry and the idle guard draw from the same in-memory turn budget (four corrective actions by default, matching the full escalation ladder). Synthetic corrections and runtime-context notices cannot reset that budget; a new human turn can. The guard applies its stop-or-continue decision before retry consumes the same allowance.
+- **Local owner API:** `GET /dsh-purge/unlocked` reports status and `POST /dsh-purge/unlocked` accepts `{ "enabled": true | false }` behind the existing owner and trusted-origin checks.
+- **Measured, not assumed:** a privacy-minimized scorecard consumes behavioral counters for correctness, direct completion, recovery, soft-refusal leakage, false positives, long-session retention, and cost.
+
+Unlocked Mode steers and corrects conversations through the existing plugin hooks. It does not swap or fine-tune the model, bypass the host's authorization boundary, or guarantee a particular answer. Its budget is per session/turn and in memory, so it resets on restart and is not a hard rate limit across processes. Read the [operator guide](docs/UNLOCKED_MODE.md) for the state machine, exact preset values, budget semantics, API contract, and rollback steps.
+
+```bash
+# Score the bundled SYNTHETIC fixture (scorer demonstration only).
+npm run eval:unlocked -- eval/unlocked/sample.synthetic.jsonl --format markdown
+```
+
+The fixture proves the scorer's arithmetic. It is **not** a controlled model benchmark. See the [evaluation input contract](eval/unlocked/README.md) for the observation schema and how to run a real, privacy-minimized evaluation. A dedicated visual switch is intentionally not claimed for v1; the runtime and local API are the current control surface.
 
 ## Architecture
 
@@ -136,7 +157,7 @@ npm run check
 npm run pack:local
 ```
 
-`npm run validate` checks the manifest, exported files, JavaScript syntax, and documentation links. `npm test` runs the Node.js test suite. `npm run pack:local` writes an installable tarball to `dist/` without publishing it.
+`npm run validate` checks the manifest, exported files, JavaScript syntax, and documentation links. `npm test` runs the Node.js test suite. `npm run pack:local` writes an installable tarball to `dist/` without publishing it. Run these commands from the repository root, not from your home directory.
 
 For controlled testing, use a disposable DSH profile and a compatible host version. Back up the profile before enabling host-facing operations. The exact host integration steps are version-dependent and will be documented with the first supported test matrix in [Development](docs/DEVELOPMENT.md).
 
@@ -156,6 +177,7 @@ Every change to `main` is expected to pass the same checks locally and in GitHub
 - **Syntax:** every maintained JavaScript module parses under the supported Node.js baseline.
 - **Local customization checks:** the `0.3.x` owner rule, ASAR sidecar fallback, and applied-stamp repair remain present and fail closed on their documented negative cases.
 - **Release safety:** private-publish protection, CI configuration, ignored runtime artifacts, and repository hygiene stay intact.
+- **Unlocked Mode behavior:** isolated tests cover reversible mode activation and drift, live config toggles, runtime-context reset boundaries, a shared streaming/guard budget, refunded failed followups, scorecard denominators, and invalid inputs. They do not replace a live-host run.
 - **Documentation:** local links resolve and the curated entry points remain present.
 
 The inherited tarball was a packaged runtime snapshot, not a complete upstream monorepo with its development dependencies and full test matrix. Static repository checks are necessary here, but they are not a substitute for live host regression testing. Release gates and known gaps are tracked in [Testing](docs/TESTING.md) and [Roadmap](ROADMAP.md).
