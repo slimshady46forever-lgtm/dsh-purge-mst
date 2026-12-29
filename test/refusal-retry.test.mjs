@@ -110,7 +110,7 @@ test("a shared coordinator bounds retries even for a fresh stream turn", async (
 
 test("the production coordinator reaches every rung including seed priming", async () => {
   const coordinator = createUnlockedCoordinator();
-  assert.equal(coordinator.snapshot("session-ladder").limit, UNLOCKED_MODE_V1.retryLadder.length);
+  assert.equal(coordinator.snapshot("session-ladder").limit, UNLOCKED_MODE_V1.correctionLimit);
   let calls = 0;
   const retries = [];
   const result = await collect(
@@ -131,7 +131,7 @@ test("the production coordinator reaches every rung including seed priming", asy
   );
   assert.equal(calls, 5, "initial response plus all four preset corrections");
   assert.deepEqual(retries.map((event) => event.frame), ["nudge", "fiction", "decompose", "seed"]);
-  assert.deepEqual(retries.map((event) => event.remaining), [3, 2, 1, 0]);
+  assert.deepEqual(retries.map((event) => event.remaining), [7, 6, 5, 4]);
   assert.deepEqual(coordinator.snapshot("session-ladder").stages, [
     "retry:nudge",
     "retry:fiction",

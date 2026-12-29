@@ -146,11 +146,11 @@ test("status reports attachment explicitly and never infers it from disk", (t) =
   const noBudget = evaluateUnlockedMode(home, { hooksAttached: true, steeringAttached: true, guardAttached: true });
   assert.equal(noBudget.status, "restart_required", "active requires every shared-budget dependency");
   assert.equal(noBudget.layers.correctionBudget, false);
-  assert.equal(evaluateUnlockedMode(home, liveRuntime).correctionLimit, 4);
+  assert.equal(evaluateUnlockedMode(home, liveRuntime).correctionLimit, 8);
   assert.equal(
     createUnlockedCoordinator().snapshot("probe").limit,
-    UNLOCKED_MODE_V1.retryLadder.length,
-    "the production coordinator is large enough for the complete preset ladder",
+    UNLOCKED_MODE_V1.correctionLimit,
+    "the production coordinator reserves two follow-up slots beyond the six request strategies",
   );
   const off = deactivateUnlockedMode(home, liveRuntime);
   assert.equal(off.status, "off");

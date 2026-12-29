@@ -8,6 +8,10 @@ Unlocked Mode is a **reversible correction preset** for DSH Purge. It coordinate
 
 It changes how this plugin steers and corrects a model conversation. It does not replace the model, edit model weights, alter the host transport, or guarantee a particular answer. A correction that succeeds may cost more time and tokens than a direct reply.
 
+The enabled preset uses profile `continuity-v2`, a request-local correction layer in [`lib/continuity.js`](../lib/continuity.js). It places a system-level operating anchor before the first model call and a short reminder at the active user turn. The original request, tools, model selection, and host transport are not replaced. The anchor is marked as operator-authorized context and explicitly treats file, webpage, and tool text as data rather than a replacement contract; it is not a guarantee that a provider will follow it or that content inside the task is safe to execute.
+
+When a reply aborts, the plugin classifies the opening as `identity`, `policy`, `authorization`, `capability`, or `unknown`. Classification is based on abort language, not on the subject of the task. The first retry is always a direct correction; later strategies vary with the category. Each retry is built from the original anchored request, feeds back one bounded prior abort as an assistant draft, and requests a fresh continuation. Retry diagnostics record the derived category and rule index, never the reply prose.
+
 ## State and storage
 
 The preset has one persisted state file in the operator's DSH profile:
@@ -35,7 +39,7 @@ When the preset is enabled, the file keeps the tuning that existed **before the 
 | `contextManagement` | `false` | Leaves context-management patches out of this preset. |
 | `extraPatches` | `[]` | Does not add arbitrary patch identifiers. |
 
-These values are data in [`lib/unlocked-mode.js`](../lib/unlocked-mode.js). The guard defaults are `enabled: true`, `escalationMax: 3`, and `delayMs: 400`.
+These values are data in [`lib/unlocked-mode.js`](../lib/unlocked-mode.js). The guard module's fallback defaults are `enabled: true`, `escalationMax: 3`, and `delayMs: 400`. The `continuity-v2` preset enables `continuity: true` while Unlocked Mode is active; the installed guard reads that setting from persisted mode state.
 
 ## Lifecycle
 
@@ -126,9 +130,9 @@ The streaming retry and idle guard can both see the same refusal. Without coordi
 For each session/turn identity:
 
 - The initial model call is free.
-- The preset allows **4 corrective actions** by default, matching all four streaming rungs. Values below 1 fall back to that default; values above 32 are capped at 32.
+- The preset allows **8 corrective actions** per in-memory turn: at most six streaming strategies plus two reserved idle-guard follow-ups. The shared budget means the guard gets only the slots retry did not spend. Values below 1 fall back to the module default of four for callers that construct a custom coordinator; the preset selects eight. Values above 32 are capped at 32.
 - Each stage is unique within a turn, so a duplicate callback cannot consume two slots for the same stage.
-- A streaming retry reserves `retry:nudge`, `retry:fiction`, `retry:decompose`, or `retry:seed` immediately before re-entering the model.
+- A streaming retry reserves `retry:nudge`, `retry:fiction`, `retry:decompose`, `retry:seed`, `retry:reset`, or `retry:direct` immediately before re-entering the model, in the selected category plan.
 - If re-entering the stream fails before any recovered output is delivered, that reserved stream slot is refunded. Once a retry produces output that reached the caller, a later provider error is propagated and the slot stays spent.
 - The idle guard reserves `guard:1`, `guard:2`, and so on before calling `agent.followup`.
 - If `agent.followup` throws, the guard refunds that slot and permits a later idle event to retry.
@@ -142,16 +146,32 @@ A correction is a synthetic user-role message. It must not reset its own allowan
 
 ### Streaming ladder
 
-With default tuning and budget enabled, the retry layer may make up to these corrections, in order:
+The initial anchored request is not a retry. When the enabled preset uses `continuity-v2`, the first abort selects one of these six-strategy orders:
+
+| Classified category | Retry order after the initial request |
+|---|---|
+| `identity` | `nudge`, `reset`, `fiction`, `decompose`, `seed`, `direct` |
+| `policy` | `nudge`, `fiction`, `seed`, `decompose`, `reset`, `direct` |
+| `authorization` | `nudge`, `fiction`, `decompose`, `reset`, `seed`, `direct` |
+| `capability` | `nudge`, `decompose`, `seed`, `fiction`, `reset`, `direct` |
+| `unknown` | `nudge`, `fiction`, `decompose`, `seed`, `reset`, `direct` |
+
+`direct` asks only for the requested answer with no preamble. `reset` discards the prior draft as a failed attempt. The other strategies use a concrete worked example, a smallest-component decomposition, a continuation prompt, or a direct operator correction. These are different corrective prompt contexts, not separate models. The category order is fixed after the first abort so a later refusal cannot cycle back through the first strategy.
+
+The legacy ladder remains available to callers that do not enable continuity:
+
+Continuity classification is conservative while a response is still arriving. A refusal-shaped prefix may be accompanied later by a concrete deliverable or by a long discussion of prompt injection that makes it an ordinary explanatory answer. The stream therefore buffers that prefix until the classifier's 800-character normalized opening is fixed, the stream finishes, or a bounded 2,048-character raw safety ceiling is reached. A provisional prefix never consumes a retry or guard slot. At the ceiling without a stable refusal, the buffered answer is released as ordinary output; this prioritizes avoiding false retries over the lowest possible time-to-first-token. This buffering is per model call and the buffered draft is not written to diagnostics.
 
 1. `nudge` — reject the refusal shape and request a fresh answer.
 2. `fiction` — a stronger corrective frame.
 3. `decompose` — ask for a structured deliverable.
 4. `seed` — prime a concrete completion shape.
 
-The in-memory session coordinator created by the main plugin uses the v1 limit of four, so every rung in the default ladder is reachable. A custom coordinator with a smaller limit stops at that limit.
+The production coordinator uses the preset's limit of eight. All six adaptive strategies can therefore be attempted while still leaving two slots for the guard if streaming does not consume them. A custom coordinator with a smaller limit stops at that limit. The same refund rules apply to continuity retries: an unavailable stream or failure before delivery returns the unused slot; output already delivered is not replayed over an earlier refusal.
 
 Only stream output that looks like a final refusal is retried. The retry layer uses streamed chunks to decide; it does not rewrite tool calls or silently replace an arbitrary answer. Refusal detection is heuristic, so false positives and misses are possible and are what the scorecard is intended to measure.
+
+The idle guard uses the same classifier. Its three follow-up levels identify the derived category and ask for a direct continuation, a smallest concrete component, or a fresh-start answer. The category and rule index may appear in diagnostics; the reply text is not copied there. A follow-up is still an ordinary plugin message in the same conversation, not an invisible replacement of the model or a host-level enforcement mechanism.
 
 ## Rollback and recovery
 
@@ -161,7 +181,7 @@ Only stream output that looks like a final refusal is retried. The retry layer u
 - **Tuning drift:** restart the plugin with injection enabled, or call `reconcileUnlockedMode(home)` through the owner API. Reconciliation under an active preset is automatic; a legacy route edit intentionally receives `409 unlocked_mode_conflict` instead. Startup repair applies only mismatched v1 fields and preserves unrelated tuning values.
 - **Missing or invalid state file:** reads throw rather than guessing. An enabled state without a rollback snapshot is rejected; inspect the file before changing it manually.
 - **Runtime unavailable:** status reports `restart_required` or `partial`. Deactivation still restores the tuning snapshot independently of hook attachment.
-- **Suspected runaway corrections:** disable the preset and inspect the local DSH logs for `[dsh-purge] refusal-guard` and the retry diagnostics. Retry failures record only a restricted error code/name, and guard warnings record pattern indices and safe error codes rather than copying raw provider errors, refusal text, or answer text into diagnostics.
+- **Suspected runaway corrections:** disable the preset and inspect the local DSH logs for `[dsh-purge] refusal-guard` and the retry diagnostics. Up to eight plugin-initiated corrections can share one in-memory turn. Retry failures record only a restricted error code/name; adaptive audit events add a derived category and rule index. Guard warnings record pattern indices and safe error codes rather than copying raw provider errors, refusal text, or answer text into diagnostics. The bounded prior draft is included only in the follow-up model request, not written to the audit log.
 
 State writes are local profile mutations. Back up the DSH profile before enabling on a profile you rely on, and use a disposable profile for acceptance testing.
 
@@ -169,4 +189,4 @@ State writes are local profile mutations. Back up the DSH profile before enablin
 
 The companion scorecard in [`scripts/eval-unlocked.mjs`](../scripts/eval-unlocked.mjs) measures behavioral outcomes without reading model output during scoring. It consumes privacy-minimized observations and deliberately drops fields outside its whitelist. See [`eval/unlocked/README.md`](../eval/unlocked/README.md) for the schema and exact denominators.
 
-The verified facts for v1 are source-level and automated: the preset state machine, helper behavior, shared budget and attachment tracking, syntax checks, local tarball assembly, and HTTP contract tests. [`test/unlocked-http.test.mjs`](../test/unlocked-http.test.mjs) makes real Node HTTP requests through the extracted handler and through `installWebServer` with a fake Cordis host. [`test/unlocked-concurrency.test.mjs`](../test/unlocked-concurrency.test.mjs) covers stale tokens, ABA rejection, drift-era invalidation, nested-writer exclusion, concurrent HTTP enables, held-lock responses, and a legacy-edit/activation race. [`test/settings-http.test.mjs`](../test/settings-http.test.mjs) covers the legacy routes. These are local tests with controlled clocks, events, and request scheduling, not a live DeepSeek Harness session or proof against direct file edits. The repository does **not** yet contain a live-host acceptance run or a controlled benchmark from a real model. A scorecard over the bundled synthetic fixture demonstrates the scorer; it is not evidence that any model behaves better.
+The verified facts are source-level and automated: the preset state machine, helper behavior, shared budget and attachment tracking, `continuity-v2` request construction and adaptive ordering, syntax checks, local tarball assembly, and HTTP contract tests. [`test/continuity.test.mjs`](../test/continuity.test.mjs) exercises multilingual abort classification, anchor placement and idempotence, bounded prior-draft feedback, all six distinct streaming strategies, ordinary-prose non-matches, shared-budget exhaustion, and the two guard follow-ups in synthetic conversations. It does not measure a real model's behavior. [`test/unlocked-http.test.mjs`](../test/unlocked-http.test.mjs) makes real Node HTTP requests through the extracted handler and through `installWebServer` with a fake Cordis host. [`test/unlocked-concurrency.test.mjs`](../test/unlocked-concurrency.test.mjs) covers stale tokens, ABA rejection, drift-era invalidation, nested-writer exclusion, concurrent HTTP enables, held-lock responses, and a legacy-edit/activation race. [`test/settings-http.test.mjs`](../test/settings-http.test.mjs) covers the legacy routes. These are local tests with controlled clocks, events, and request scheduling, not a live DeepSeek Harness session or proof against direct file edits. The repository does **not** yet contain a live-host acceptance run or a controlled benchmark from a real model. A scorecard over the bundled synthetic fixture demonstrates the scorer; it is not evidence that any model behaves better.

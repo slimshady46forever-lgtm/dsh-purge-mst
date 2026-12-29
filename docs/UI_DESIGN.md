@@ -55,19 +55,21 @@ Do not promise that the preset makes a particular model answer in a particular w
 
 ## Race and failure rules
 
-1. Serialize mutations in the client with a lock acquired before the first `await`. Send the explicit target `{ "enabled": true | false }`, never a toggle.
+1. Serialize mutations in the client with a lock acquired before the first `await`. Read `GET /dsh-purge/unlocked` and capture its `revision` before enabling the control. Send the explicit target and observed precondition `{ "enabled": true | false, "expectedRevision": "<captured revision>" }`, never a toggle. A missing revision, failed GET, or malformed response makes the control Unavailable; do not invent or reuse a token.
 2. Maintain a rising request sequence. Starting a mutation invalidates earlier GETs; abort them where possible and ignore late replies even if abort is unsupported.
 3. Do not run a background status refresh during a mutation. Run a fresh GET after it settles and render from that authoritative read. A POST response alone may be staler than a later operation in another tab.
-4. After a timeout, treat the outcome as unknown. Do not automatically retry a POST; GET the status first. If that check fails, show Unavailable.
+4. After a timeout, treat the outcome as unknown. Do not automatically retry the old POST; GET the status first. If that check fails, show Unavailable. A `409 stale_revision` means this request did not commit against the observed state: re-read, compare the new status and `revision` with the operator's intent, and require a fresh confirmation rather than replaying automatically. A `503 state_busy` response means no commit occurred; keep the control disabled, respect `Retry-After`, and read current status before retrying with its revision. A successful `200` contains the new revision and `changed`, but a later fresh GET is still authoritative for what the interface displays.
 5. Refresh on focus or when the settings page becomes visible again, discard replies after unmount or profile change, and ignore any response referring to a different profile.
 6. Keep the existing strict backend rejection of legacy tuning edits while Unlocked Mode is on. A future client should display the typed `unlocked_mode_conflict` explanation instead of presenting a generic server failure. Do not work around it by editing state files.
 
-The current API has no revision or ETag precondition. A single UI's stale-response guards cannot stop two independent owner clients or direct file writers from racing. Do not claim optimistic concurrency that the backend does not provide.
+The owner API provides optimistic concurrency at the plugin boundary: each `revision` authorizes at most one committed transition from the observed state, and a persisted generation prevents an older token from becoming valid again after a round trip. The plugin's cooperative maintenance lock also serializes matching transitions and supported tuning writers for the same resolved profile, including separate cooperating processes. It does not make direct filesystem edits, unsupported external writers, or profiles reaching shared files through different symlink paths transactional. A stale-response guard in one tab is not a substitute for sending the precondition and handling `409`/`503`. Do not show “Saved” for a typed rejection or claim that a lost response proves which client committed.
 
 ## Acceptance checklist for the implementation
 
 - [ ] Every status above renders the correct label, tone, switch state, and action; unavailable and restart-required never look successful.
 - [ ] Double activation, or Space followed by Enter, dispatches one POST.
+- [ ] Two clients that read the same revision can produce at most one success; the stale client sees a conflict, refreshes, and does not replay automatically.
+- [ ] A busy response makes no optimistic change and retries only after a fresh read; a lost response leads to a status check, not a second blind write.
 - [ ] A slow GET started before a mutation cannot overwrite the newer state.
 - [ ] A timeout causes no automatic second POST and leads to a status check.
 - [ ] Focus survives pending state and returns after each dialog.

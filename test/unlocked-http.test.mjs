@@ -165,7 +165,7 @@ test("real HTTP requests expose status, activate reversibly, and restore the ori
   assert.equal(enabled.json.status, "active");
   assert.equal(enabled.json.tuningActive, true);
   assert.equal(enabled.json.snapshotPresent, true);
-  assert.equal(enabled.json.correctionLimit, 4);
+  assert.equal(enabled.json.correctionLimit, 8);
   assert.equal(enabled.json.changed, true);
   assert.notEqual(enabled.json.revision, initial.json.revision);
   assert.deepEqual(enabled.json.layers, {

@@ -30,6 +30,9 @@ No public release has been published.
 - Optimistic concurrency for local Unlocked Mode mutations: status includes an opaque content-digest `revision`, every POST requires `expectedRevision`, and stale attempts receive `409 stale_revision` with the current status. A persisted generation prevents an old token from becoming valid again after a round trip.
 - One cooperative tuning maintenance lock for mode transitions, startup reconciliation, legacy tuning edits, and Boost updates. Busy writers receive typed `503 state_busy` responses with `Retry-After: 1`; a held lock is tested not to alter mode or tuning.
 - Concurrency regression coverage for stale intent, ABA replay, drift-era token invalidation, nested writers, simultaneous HTTP enables, held-lock responses, and an edit/activation race.
+- Request-local `continuity-v2` profile for the enabled preset: an operator operating anchor before the model call, a concise reminder at the active user turn, original requests left unmodified, and idempotent application when the host already supplied the anchor.
+- Category-aware continuous correction: stronger English, Turkish, and Chinese abort signatures; identity/policy/authorization/capability categories; six distinct streaming strategies in category-dependent order; bounded prior-draft feedback; and category-aware idle-guard follow-ups. The detector is heuristic, not a guarantee of refusal or compliance.
+- Synthetic continuity regression tests for ordinary technical prose, multilingual aborts, anchor placement and idempotence, bounded Unicode feedback, distinct strategy order, budget exhaustion, and guard follow-up/reserved slots.
 
 ### Changed
 
@@ -43,13 +46,14 @@ No public release has been published.
 - Tool-only or tool-carrying assistant rounds clear a stale refusal instead of triggering another corrective follow-up, including canonical tool-call stream chunks and nested message parts.
 - Provider failures after a successful recovery attempt are propagated rather than swallowed; failed attempts that produced no recovered output still receive the documented local fallback.
 - The Unlocked Mode evaluator enforces strict JSON types for numeric counters, text fields, and gates. It rejects fractions, coercible strings, nulls, negatives, and malformed required fields instead of silently rounding or defaulting them.
+- The enabled preset now selects `continuity-v2`, with eight shared correction slots (six streaming strategies plus two possible guard follow-ups) instead of the earlier four. The preset's revision covers the new profile and limits; existing persisted enabled state is reconciled on read without replacing its rollback snapshot.
 - Plugin activation with injection disabled no longer registers a dormant `llm/stream` listener; its owner routes remain available and disposable.
 - **Breaking for direct v1 HTTP clients:** `POST /dsh-purge/unlocked` now requires `expectedRevision` from a preceding GET and returns `200` with `changed` and the new revision. Requests without it receive `428 revision_required`; OpenAPI-style or scripted callers must read before writing. `/dsh-purge/boost` remains compatible without the optional token.
 - Legacy Boost and tuning writes are rejected with `409 unlocked_mode_conflict` while the preset owns those fields, rather than allowing an edit to create drift. The optional `expectedRevision` on legacy writes makes them conditional without changing the tokenless local compatibility shape.
 
 ### Fixed
 
-- Unreachable first retry: the production guard and retry coordinator now share an allowance large enough for the initial attempt plus the full four-stage escalation ladder.
+- Unreachable first retry: the production guard and retry coordinator share an allowance large enough for the initial attempt plus every corrective strategy. The current preset uses six streaming strategies plus two possible guard follow-ups; the earlier four-stage ladder was the first version of this fix.
 - Stale refusal after tool use: a tool-bearing round is recognized as handled even when the provider reports tools through stream deltas rather than message parts.
 - Incomplete streams presented as success: a tail error after recovery output no longer ends the stream cleanly without an error.
 - Measurement drift: scorecard inputs can no longer turn malformed values such as a numeric string or `null` into valid-looking zeros.
@@ -61,6 +65,8 @@ No public release has been published.
 - Legacy Boost editor conflicts: `/dsh-purge/boost` no longer silently coerces malformed or ambiguous input to a disable, and cannot mutate tuning while the authoritative Unlocked Mode preset is enabled.
 - Route admission: plugin, rules, and skills origin checks now also consult the injected host context. Rules and skills owner checks use that same host, so child-only connection services can authenticate an owner while anonymous and guest callers are still rejected.
 - Status payload cleanup: removed a duplicate `patches_na` property from the status response.
+- Continuity classification: Turkish policy aborts now classify as `policy` instead of being forced into `identity`; explicit respectful declines, unwillingness phrases, and common Turkish continuous-negative aborts are recognized. Bounded feedback no longer emits a lone UTF-16 high surrogate when its cap splits an emoji or other supplementary character.
+- Continuity false positives: position statements such as “I'm not going to rewrite the whole file” and “I'm not allowed to push directly to main” require a refusal target or task verb and object instead of matching any continuation. A streaming prefix no longer triggers early retries before the classifier's 800-character opening is stable or the stream ends; the provisional buffer has a 2,048-character raw safety ceiling.
 
 ### Preserved from the custom packaged line
 
