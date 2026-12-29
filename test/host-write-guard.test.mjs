@@ -6,14 +6,22 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { installWebServer } from "../lib/index.js";
+import { apply, installWebServer } from "../lib/index.js";
 import {
   HOST_WRITE_PUBLIC_ERRORS,
   hostErrorLogCode,
   hostWriteFailurePayload,
   hostWriteRefusal,
+  publicUninstallResult,
   runGuardedHostWrite,
 } from "../lib/host-write-guard.js";
+import {
+  HTTP_OPERATION_PUBLIC_ERRORS,
+  HttpInputError,
+  publicHttpInputFailure,
+  publicOperationFailurePayload,
+  publicRestartResult,
+} from "../lib/http-public-errors.js";
 import { REAPPLY_BUSY_TEXT, REAPPLY_LOCK_FAILED_TEXT } from "../lib/reapply-lock.js";
 
 const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -54,7 +62,9 @@ async function withServer(t, handler) {
       incoming.on("data", (chunk) => chunks.push(chunk));
       incoming.on("end", () => {
         const raw = Buffer.concat(chunks).toString("utf8");
-        resolve({ status: incoming.statusCode, headers: incoming.headers, raw, json: JSON.parse(raw) });
+        let json = null;
+        try { json = JSON.parse(raw); } catch { /* non-JSON and empty responses remain inspectable */ }
+        resolve({ status: incoming.statusCode, headers: incoming.headers, raw, json });
       });
     });
     outgoing.on("error", reject);
@@ -115,6 +125,55 @@ function mountPluginRoutes(t, reapplyLockOptions = {}) {
     reapplyLockOptions,
   });
   t.after(() => cleanup?.());
+  return routes;
+}
+
+function mountCommunityRoute(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-purge-community-http-"));
+  const previousHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  t.after(() => {
+    if (previousHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previousHome;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  const routes = new Map();
+  const connection = {
+    trustedHosts: [],
+    admit(request) {
+      return request.headers.authorization === "Bearer owner"
+        ? { peer: { principal: { kind: "owner" } } }
+        : { rejection: 401 };
+    },
+  };
+  const host = {
+    connection,
+    webServer: {
+      host: "127.0.0.1",
+      protocol: "http:",
+      register(spec) {
+        routes.set(spec.path, spec.handler);
+        return () => { routes.delete(spec.path); };
+      },
+    },
+    effect(fn) { return fn(); },
+  };
+  const ctx = {
+    connection,
+    get(name) {
+      if (name === "connection") return connection;
+      if (name === "webServer") return host.webServer;
+      return undefined;
+    },
+    inject(names, callback) {
+      if (names.includes("webServer")) return callback(host);
+      return undefined;
+    },
+    effect(fn) { return fn(); },
+  };
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try { apply(ctx, { enabled: false }); } finally { console.warn = originalWarn; }
   return routes;
 }
 
@@ -293,4 +352,208 @@ test("unexpected host-write errors are mapped to public codes, not raw exception
   for (const forbidden of [/String\s*\(\s*e\b/, /e\.message/, /result\.reason\s*\|\|/, /sendJson\([^;]*\{[^}]*error:\s*e\b/]) {
     assert.doesNotMatch(hostRoutes, forbidden);
   }
+});
+
+test("uninstall responses project a fixed summary and never serialize detailed report errors", () => {
+  const privateText = "C:\\private\\profile\\cleanup: EACCES token=secret";
+  const raw = {
+    ok: false,
+    applied: true,
+    reverted: true,
+    needRestart: true,
+    cleanup: ["C:\\private\\profile\\purge"],
+    patches: { errors: [["C:\\private\\host.js", "EACCES secret"]] },
+    errors: [privateText, `remove override: ${privateText}`],
+  };
+  const failed = publicUninstallResult(raw, { surface: "desktop", fullApp: true, note: "must not appear" });
+  assert.deepEqual(failed, {
+    ok: false,
+    code: "uninstall_failed",
+    error: HOST_WRITE_PUBLIC_ERRORS.uninstall_failed,
+    applied: true,
+    reverted: true,
+    needRestart: false,
+    error_count: 2,
+    errors: [
+      "An uninstall step reported a problem. Check local diagnostics before retrying.",
+      "An uninstall step reported a problem. Check local diagnostics before retrying.",
+    ],
+    surface: "desktop",
+    fullApp: true,
+  });
+  assert.doesNotMatch(JSON.stringify(failed), /private|profile|EACCES|secret|must not|cleanup|patches/);
+
+  // A report can still say ok before its deferred cleanup records an issue.
+  const partial = publicUninstallResult({ ok: true, applied: true, needRestart: true, errors: [privateText] }, {
+    surface: "web",
+    fullApp: false,
+    note: "Restart the host when ready.",
+  });
+  assert.deepEqual(partial, {
+    ok: true,
+    applied: true,
+    reverted: false,
+    needRestart: true,
+    error_count: 1,
+    errors: ["An uninstall step reported a problem. Check local diagnostics before retrying."],
+    surface: "web",
+    fullApp: false,
+    note: "Restart the host when ready.",
+  });
+  assert.doesNotMatch(JSON.stringify(partial), /private|profile|EACCES|secret/);
+
+  const clean = publicUninstallResult({ ok: true, applied: false, reverted: false, needRestart: true, errors: [] }, { surface: "web", note: "Done." });
+  assert.deepEqual(clean.errors, []);
+  assert.equal(clean.error_count, 0);
+  assert.equal(clean.note, "Done.");
+});
+
+test("operation failures use a frozen public mapping and input errors ignore mutable exception text", () => {
+  assert.equal(Object.isFrozen(HTTP_OPERATION_PUBLIC_ERRORS), true);
+  for (const [code, message] of Object.entries(HTTP_OPERATION_PUBLIC_ERRORS)) {
+    assert.deepEqual(publicOperationFailurePayload(code, { category: "test" }), { category: "test", ok: false, code, error: message });
+    assert.match(message, /^[A-Z].*[.]$/);
+  }
+  assert.throws(() => publicOperationFailurePayload("raw_private_error"), /unknown operation error code/);
+  assert.throws(() => publicOperationFailurePayload("toString"), /unknown operation error code/);
+  const invalid = new HttpInputError("invalid_json");
+  invalid.message = "C:\\private\\secret";
+  invalid.status = 200;
+  assert.deepEqual(publicHttpInputFailure(invalid), {
+    status: 400,
+    payload: { ok: false, code: "invalid_json", error: "Request body must be valid JSON." },
+  });
+  const oversized = publicHttpInputFailure(new HttpInputError("request_too_large"));
+  assert.equal(oversized.status, 413);
+  assert.deepEqual(oversized.payload, { ok: false, code: "request_too_large", error: "Request body is too large." });
+  invalid.code = "made_up";
+  assert.equal(publicHttpInputFailure(invalid), null);
+  assert.equal(publicHttpInputFailure(new Error("C:\\private\\secret")), null);
+  assert.throws(() => new HttpInputError("raw_input"), /unknown HTTP input error code/);
+});
+
+test("restart protocol flags survive while planner error and note text stay private", () => {
+  const privateText = "C:\\private\\profile\\secret EACCES spawn helper.exe";
+  const failed = publicRestartResult({ restarting: false, error: privateText, note: privateText });
+  assert.deepEqual(failed, {
+    ok: false,
+    restarting: false,
+    already: false,
+    manualQuit: false,
+    handoff: null,
+    needsFullQuit: false,
+    error: HTTP_OPERATION_PUBLIC_ERRORS.restart_failed,
+    note: HTTP_OPERATION_PUBLIC_ERRORS.restart_failed,
+  });
+  assert.doesNotMatch(JSON.stringify(failed), /private|profile|secret|EACCES|helper\.exe/);
+  const restarting = publicRestartResult({ restarting: true, asarSwap: true });
+  assert.deepEqual(restarting, {
+    ok: true, restarting: true, already: false, manualQuit: false, handoff: null,
+    needsFullQuit: true, error: undefined, note: "Restarting.",
+  });
+  const handoff = { token: "protocol-status", phase: "moving" };
+  const manual = publicRestartResult({ restarting: false, asarSwap: true, manualQuit: true, handoff });
+  assert.equal(manual.ok, true);
+  assert.equal(manual.restarting, false);
+  assert.equal(manual.manualQuit, true);
+  assert.equal(manual.needsFullQuit, true);
+  assert.equal(manual.handoff, handoff);
+  assert.match(manual.note, /^Please exit the DSH/);
+  assert.deepEqual(publicRestartResult(null), {
+    ok: true, restarting: false, already: false, manualQuit: false, handoff: null,
+    needsFullQuit: false, error: undefined, note: undefined,
+  });
+});
+
+test("all other authenticated route failures are wired to the public operation mapping", () => {
+  const source = fs.readFileSync(path.join(root, "lib", "index.js"), "utf8");
+  for (const code of Object.keys(HTTP_OPERATION_PUBLIC_ERRORS)) {
+    assert.ok(source.includes(`"${code}"`), `${code} is not wired into a route`);
+  }
+  assert.doesNotMatch(source, /sendJson\(response,\s*(?:400|500),\s*\{\s*ok:\s*false,\s*error:\s*(?:e\b|error\b|String\()/);
+  assert.doesNotMatch(source, /error:\s*String\(e(?:\.message)?\s*(?:\|\||&&)/);
+  assert.match(source, /new HttpInputError\("request_too_large"\)/);
+  assert.match(source, /new HttpInputError\("invalid_json"\)/);
+  assert.match(source, /publicUninstallResult\(result,/);
+  assert.match(source, /const restart = publicRestartResult\(planned\)/);
+  assert.doesNotMatch(source, /restartError|error: ready\.error/);
+});
+
+test("malformed JSON stays a fixed 400 across body-reading routes and invalid maintenance ops are explicit", async (t) => {
+  const routes = mountPluginRoutes(t);
+  const request = await withServer(t, (incoming, response) => {
+    const route = routes.get(String(incoming.url).split("?", 1)[0]);
+    if (!route) { response.writeHead(404); response.end(); return; }
+    return route(incoming, response);
+  });
+  const routesReadingJson = [
+    "/dsh-purge/inject-config", "/dsh-purge/hooks-deny", "/dsh-purge/override",
+    "/dsh-purge/own-servers", "/dsh-purge/rewind", "/dsh-purge/update",
+    "/dsh-purge/rules", "/dsh-purge/skills",
+  ];
+  const privateBody = '{"token":"C:\\\\private\\\\secret",';
+  for (const pathname of routesReadingJson) {
+    assert.ok(routes.has(pathname), `${pathname} is mounted`);
+    const response = await request(pathname, privateBody);
+    assert.equal(response.status, 400, `${pathname}: ${response.status} ${response.raw}`);
+    assert.deepEqual(response.json, { ok: false, code: "invalid_json", error: "Request body must be valid JSON." }, pathname);
+    assert.doesNotMatch(response.raw, /private|secret|token|Unexpected|position/i, pathname);
+  }
+  const source = fs.readFileSync(path.join(root, "lib", "index.js"), "utf8");
+  assert.match(source, /else throw new HttpInputError\("maintenance_operation_invalid"\)/);
+  assert.doesNotMatch(source, /Maintenance operation invalid|error:e\.message/);
+  assert.match(source, /sendRouteFailure\(response, "rules", "rules_request_failed", e\)/);
+  assert.match(source, /sendRouteFailure\(response, "skills", "skills_request_failed", e\)/);
+});
+
+test("the outer community handler returns fixed input failures without a ReferenceError", async (t) => {
+  const routes = mountCommunityRoute(t);
+  const request = await withServer(t, (incoming, response) => {
+    const route = routes.get(String(incoming.url));
+    if (!route) { response.writeHead(404); response.end(); return; }
+    return route(incoming, response);
+  });
+  const malformed = await request("/dsh-purge/community", '{"token":"C:\\\\private\\\\secret",');
+  assert.equal(malformed.status, 400, malformed.raw);
+  assert.deepEqual(malformed.json, { ok: false, code: "invalid_json", error: "Request body must be valid JSON." });
+  const unsupported = await request("/dsh-purge/community", JSON.stringify({ op: "C:\\private\\secret" }));
+  assert.equal(unsupported.status, 400, unsupported.raw);
+  assert.deepEqual(unsupported.json, {
+    ok: false,
+    code: "maintenance_operation_invalid",
+    error: "The maintenance operation is not supported.",
+  });
+  assert.doesNotMatch(malformed.raw + unsupported.raw, /private|secret|token|ReferenceError|sendRouteFailure/i);
+});
+
+test("an unexpected mounted route failure logs only a machine code and returns fixed JSON", async (t) => {
+  const routes = mountPluginRoutes(t);
+  const request = await withServer(t, (incoming, response) => {
+    const route = routes.get(String(incoming.url).split("?", 1)[0]);
+    if (!route) { response.writeHead(404); response.end(); return; }
+    return route(incoming, response);
+  });
+  const base = temporaryBase(t);
+  const sentinel = "C:\\private\\profile\\secret-token";
+  const notADirectory = path.join(base, "not-a-directory");
+  fs.writeFileSync(notADirectory, "sentinel", "utf8");
+  const earlierHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = notADirectory;
+  t.after(() => { process.env.DSH_HOME = earlierHome; });
+  const logs = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => { logs.push(args.map(String).join(" ")); };
+  t.after(() => { console.warn = originalWarn; });
+
+  const response = await request("/dsh-purge/hooks-deny", JSON.stringify({ hooksDenyBypass: true }));
+  assert.equal(response.status, 500, `${response.status} ${response.raw}`);
+  assert.deepEqual(response.json, {
+    ok: false,
+    code: "hooks_deny_update_failed",
+    error: HTTP_OPERATION_PUBLIC_ERRORS.hooks_deny_update_failed,
+  });
+  assert.doesNotMatch(response.raw, /private|profile|secret|sentinel|ENOTDIR|EEXIST|hooks_deny_update_failed\/|[A-Za-z]:\\\\/i);
+  assert.equal(logs.length >= 1, true, "unexpected failures remain visible in local diagnostics");
+  assert.ok(logs.some((line) => /^\[dsh-purge\] route failed: hooks-deny-save\/[A-Z][A-Z0-9_]{1,63}$/.test(line)), logs.join("\n"));
+  assert.doesNotMatch(logs.join("\n"), /private|profile|secret|sentinel|[A-Za-z]:\\\\/i);
 });

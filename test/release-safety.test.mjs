@@ -56,7 +56,7 @@ test("curated source contains no live credential-shaped values or personal works
     "scripts/validate-fork.mjs", "scripts/check-syntax.mjs", "scripts/pack-local.mjs",
     "test/repository.test.mjs", "test/local-patches.test.mjs", "test/release-safety.test.mjs", "test/asar-fixtures.test.mjs",
     "test/reapply-state.test.mjs", "test/reapply-lock.test.mjs", "test/host-write-guard.test.mjs",
-    "lib/reapply-lock.js", "lib/reapply.js", "lib/host-write-guard.js",
+    "lib/reapply-lock.js", "lib/reapply.js", "lib/host-write-guard.js", "lib/http-public-errors.js",
   ];
   for (const relative of curated) {
     const text = read(relative);

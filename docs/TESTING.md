@@ -104,6 +104,19 @@ The mounted-route cases use the real plugin registration wrapper over a fake hos
 | Same-process ownership | An existing in-process marker returns the fixed `409` and is neither claimed nor cleared by the refused request. The runner distinguishes a refusal before entry from a settled task that reports release uncertainty. |
 | Error vocabulary | The public-code table is closed; unknown codes fail internally. Diagnostic logging accepts only a fixed code-shaped token, not raw messages, paths, or causes. Mounted routes map acquisition failures and all three routes contain explicit fixed mappings for their expected failure stages. |
 
+#### Wider HTTP failure boundary
+
+The same suite exercises the shared response boundary beyond the three guarded writers. These are real mounted-request cases against a fake host, not destructive host tests or browser renders of the inherited client.
+
+| Area | Assertion |
+|---|---|
+| Shared input reader | POSTing malformed JSON to the mounted rules and skills routes, and to the community route invoked through `apply()` with injection disabled, returns the typed `400 invalid_json` payload rather than an uncaught exception. An unsupported community operation returns `400 maintenance_operation_invalid`; injected private text is not echoed. Oversized-body handling is covered at the shared reader boundary by the typed `request_too_large` error. |
+| Unexpected handler failures | The mounted handlers and exported helper are checked against the shared module-scope responder. Unexpected exceptions map to fixed operation codes/messages and log code-only diagnostics; the outer community, rules, and skills handlers can invoke the helper after leaving the main server closure. Static assertions guard the route mappings and the absence of raw interpolation in the reviewed call sites. |
+| Uninstall projection | A failing internal report with sensitive cleanup messages returns fixed `uninstall_failed` text, preserves only boolean step outcomes, count, and surface metadata, and emits generic per-step entries. A successful report keeps its success flag, step outcomes, required restart flag, and controlled restart note. The internal report is not returned by this projection. |
+| Restart projection | Raw planner error/note text is replaced with fixed `restart_failed` copy while `ok`, `restarting`, `already`, `manualQuit`, `handoff`, and full-quit flags remain available. Manual-quit instructions, restarting notes, and absent-plan defaults are covered separately. |
+
+Limits: these tests prove the reviewed handler and projection paths. They do not claim every successful response, controlled validation message, nested diagnostic/status object, or dependency log is sanitized. The restart, update, rewind, and community underlying operations are not invoked against a live installation here.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |

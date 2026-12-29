@@ -21,11 +21,13 @@ The compatibility metadata in the manifest describes the inherited host range an
 - **Host discovery and layout:** `host.js`, `owner-admission.js`, `host-layout.js`, `runtime-layout.js`, `next-host.js`.
 - **Path and filesystem safety:** `checked-path.js`, `path-boundary.js`, `atomic-files.js`, `atomic-writers.js`, `remove-tree.js`.
 - **Patch and archive work:** `core.js`, `extract-asar.js`, `signed-sidecars.mjs`, `tar-import.js`, `zip-extract.js`, `rollback-transaction.js`.
-- **State and recovery:** `patch-state.mjs`, `restore-backup.js`, `reapply.js`, `reapply-lock.js`, `rewind.js`, `selfcheck.js`.
+- **State and recovery:** `patch-state.mjs`, `restore-backup.js`, `reapply.js`, `reapply-lock.js`, `host-write-guard.js`, `http-public-errors.js`, `rewind.js`, `selfcheck.js`.
 - **Profile features:** `presets.js`, `presets-plugin.js`, `rules.js`, `steering.js`, `skills.js`, `tuning.js`, `continue-retry.js`, `refusal-guard.js`, `refusal-retry.js`.
 - **Network and update helpers:** `net-scope.js`, `update-*.js`, `official-update.js`, `update-http.js`, `update-integrity.js`.
 
 These are purpose-oriented groupings; several modules participate in more than one flow. The source files remain the authority for exact call paths.
+
+The request error boundary is deliberately separate from state recovery. `host-write-guard.js` builds fixed refusal and failure payloads for host writes and projects uninstall step status onto safe response fields. `http-public-errors.js` maps authenticated operation codes to fixed messages, carries typed input errors for the shared JSON reader, and replaces top-level restart error/note text while retaining the existing protocol flags and handoff status. Internal cleanup reports and planner objects remain available to the code that owns them; not every successful or diagnostic result is passed through this boundary.
 
 ### Operator panel
 
