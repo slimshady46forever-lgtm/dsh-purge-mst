@@ -65,6 +65,16 @@ The response is flat: `{ ok, schema, preset, status, enabled, tuningActive, mism
 
 An `off` response does **not** disable inherited plugin features. If the profile's plugin configuration already enables the legacy guard or another purge option, that configuration continues to operate. Unlocked Mode rolls back only the tuning values it snapshotted.
 
+### Legacy tuning editors while the preset is enabled
+
+The inherited Boost controls and their main settings switch write through the owner-protected `POST /dsh-purge/boost` route. In this version that route is strictly validated: a JSON body may set exactly one boolean field, or the related `permissionPatches` and `contextManagement` fields together. It does not coerce strings or numbers and does not accept a mixed or multi-family request such as `{ "enabled": false, "rewind": true }`.
+
+While Unlocked Mode is enabled in the serving process, an otherwise valid request to that route returns `409` with `code: "unlocked_mode_conflict"` and leaves both tuning and mode state unchanged. This is deliberate: a successful edit would make the mode `partial`, and its next startup reconciliation would overwrite that edit from the preset. Malformed input still returns `400`; the conflict check runs only after request validation. Disable Unlocked Mode first when you intend to edit legacy tuning, then read `/dsh-purge/unlocked` and `/dsh-purge/boost` again. Disabling the preset restores only its own snapshot; it does not turn off every inherited feature.
+
+This guard is not a cross-process transaction. Deliberately running another process or editing `tuning.json` directly at the same moment can still create drift; the next `/dsh-purge/unlocked` read reports `partial`, and explicit re-enable or startup reconciliation repairs it without replacing the snapshot. Do not use direct file edits as a workaround for the conflict.
+
+The prebuilt web UI in this private preview still uses the older Boost controls and may show only a generic failure for the typed `409`. It is not yet a dedicated Unlocked Mode switch. Use the owner API in section 3 or the offline recovery steps below when the UI cannot explain the conflict.
+
 ## 3. Enable, confirm, disable, confirm
 
 Send a JSON object with a boolean. The handler accepts at most 1,024 bytes and requires `Content-Type: application/json` (optional parameters such as `charset=utf-8` are accepted).

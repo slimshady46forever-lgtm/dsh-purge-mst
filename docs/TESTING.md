@@ -85,6 +85,7 @@ These use Node's built-in test runner and temporary directories only. They do no
 | `test/refusal-guard.test.mjs` | Live dynamic-mode disable, runtime-context messages not resetting an exhausted human turn, stream retry and idle guard sharing one budget, and refund/retry after a failed followup. |
 | `test/eval-unlocked.test.mjs` | Whitelist normalization, exact synthetic gate arithmetic, failure detection, and absent-cohort `null` metrics. |
 | `test/unlocked-http.test.mjs` | Real HTTP requests against the extracted handler and the exported route installer with a fake Cordis host: enable/read/disable round trip, malformed, wrong-type and oversized bodies, unsupported methods, sanitized state failures, host-origin and owner admission, child-context trusted hosts, and teardown. |
+| `test/settings-http.test.mjs` | Pure Boost patch validation; installed-route owner/guest admission; explicit single-value or same-family tuning edits; malformed, ambiguous, non-JSON and oversized requests; no drift while Unlocked Mode is enabled; restoration of legacy control after disable; fixed error shapes without paths or parser text. |
 
 The synthetic scorecard run is a deterministic scorer test:
 
@@ -94,7 +95,7 @@ npm run eval:unlocked -- eval/unlocked/sample.synthetic.jsonl --format markdown
 
 It must be described as **synthetic fixture verification**, never as a real-model benchmark. The full preset state machine and acceptance boundaries are in [Unlocked Mode](UNLOCKED_MODE.md); the observation schema is in [the evaluation guide](../eval/unlocked/README.md).
 
-The HTTP tests execute actual Node.js request/response parsing and the plugin's exported `installWebServer` composition. The host object, authenticated principal, and temporary `DSH_HOME` are controlled fixtures. A green result proves the request contract and fail-closed wrapper composition under those fixtures; it does not prove that a live DSH owner session, reverse proxy, or desktop/web launcher supplies the same connection shape. Keep the live lifecycle and local-API rows below open until exercised on a disposable profile.
+The HTTP tests execute actual Node.js request/response parsing and the plugin's exported `installWebServer` composition. The host object, authenticated principal, and temporary `DSH_HOME` are controlled fixtures. A green result proves the request contracts and fail-closed wrapper composition under those fixtures; it does not prove that a live DSH owner session, reverse proxy, or desktop/web launcher supplies the same connection shape. The prebuilt settings UI is not rewritten or exercised by these tests: while Unlocked Mode is active its legacy `/boost` edits receive a typed conflict, which the current client may present only as a generic failure. Keep the live lifecycle, visual editor, and local-API rows below open until exercised on a disposable profile.
 
 ## What is deliberately not executed
 

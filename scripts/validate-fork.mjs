@@ -85,7 +85,7 @@ const curated = [
   "README.md", "SECURITY.md", "SUPPORT.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md",
   "CHANGELOG.md", "ROADMAP.md", "docs/ARCHITECTURE.md", "docs/FORK_NOTES.md",
   "docs/DEVELOPMENT.md", "docs/TESTING.md", "docs/RELEASE.md", "docs/SECURITY_MODEL.md",
-  "docs/UNLOCKED_MODE.md", "docs/OPERATOR_RUNBOOK.md",
+  "docs/UNLOCKED_MODE.md", "docs/OPERATOR_RUNBOOK.md", "docs/UI_DESIGN.md",
 ];
 for (const relative of curated) check(existsSync(path.join(root, relative)), `Curated Markdown missing: ${relative}`);
 let linkCount = 0;
@@ -107,7 +107,9 @@ notes.push(`${curated.length} curated Markdown files, ${linkCount} local links c
 
 // Run the parser sweep as part of validate so documented commands match behavior.
 const syntax = spawnSync(process.execPath, [path.join(root, "scripts/check-syntax.mjs")], {
-  cwd: root, encoding: "utf8", timeout: 120_000, windowsHide: true,
+  // The syntax sweep starts one parser process per module. Leave headroom for
+  // cold or contended desktop hosts; the CI job's own timeout still bounds it.
+  cwd: root, encoding: "utf8", timeout: 600_000, windowsHide: true,
 });
 if (syntax.status !== 0) errors.push(`Syntax check failed: ${(syntax.stderr || syntax.stdout || syntax.error?.message || "unknown error").trim()}`);
 else notes.push("JavaScript syntax sweep passed");

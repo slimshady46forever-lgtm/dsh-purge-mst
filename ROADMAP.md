@@ -22,8 +22,9 @@ DSH Purge MST is currently a **private preview**. This roadmap separates what th
 - [ ] Exercise `GET`/`POST /dsh-purge/unlocked` through a live owner-authenticated host session, including invalid bodies and unauthorized callers.
 - [ ] Run a disposable-profile acceptance test of enable, restart/reconcile, drift, disable, and snapshot restoration against a real DSH build.
 - [ ] Add a dedicated visual Unlocked Mode switch with state/restart feedback and confirm it cannot fight the tuning editors.
+- [ ] Review and implement the adapted [settings control design](docs/UI_DESIGN.md), including the backend `409` explanation in legacy controls.
 - [ ] Produce a controlled, non-synthetic evaluation of refusal quality, false positives, correctness, retention, and cost against the legacy configuration; keep raw transcripts private.
-- [ ] Run the full check suite on a clean clone from the published private remote.
+- [x] Run the full check suite on a clean clone from the published private remote (`b3835ad`, local verification recorded 2026-12-29).
 - [ ] Enable branch protection and required CI checks.
 - [ ] Enable private vulnerability reporting and any available secret scanning.
 - [ ] Add archive-level fixtures for valid and tampered unpacked sidecars.
