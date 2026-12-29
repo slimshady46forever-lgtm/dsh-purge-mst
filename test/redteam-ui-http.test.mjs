@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
-import { apply } from "../lib/redteam/ui.js";
+import { apply, createRedteamApiHandler } from "../lib/redteam/ui.js";
 import { markConnectionClosing, isConnectionClosing } from "../lib/http-response.js";
 import {
   allowPluginRequest,
@@ -70,6 +70,11 @@ function mountRedteam(options = {}) {
   };
   apply(ctx);
   assert.ok(route, "red-team API route registered");
+  if (options.bodyTimeoutMs !== undefined) {
+    // The mounted entry point above always uses its default. This explicit
+    // handler factory seam exercises the same route code with a short deadline.
+    route = { ...route, handler: createRedteamApiHandler(ctx, options.store || {}, { bodyTimeoutMs: options.bodyTimeoutMs }) };
+  }
   return { handler: route.handler, get admitCalls() { return admitCalls; } };
 }
 
@@ -461,6 +466,45 @@ test("the outer red-team failure guard does not write again after a reply alread
   assert.equal(endCalls, 1);
   assert.equal(response.status, 200);
   assert.deepEqual(warnings, ["[dsh-purge] red-team api failed/ERR_STREAM_WRITE_AFTER_END"]);
+});
+
+test("an unfinished red-team body is a fixed terminal 408 and later requests still work", async () => {
+  await withMounted({ bodyTimeoutMs: 70 }, async ({ port, admitCalls }) => {
+    const started = Date.now();
+    const body = Buffer.from(JSON.stringify({ op: "noSuchReadOnlyOp" }), "utf8");
+    const headers = Buffer.from([
+      "POST /redteam/api HTTP/1.1",
+      `Host: 127.0.0.1:${port}`,
+      "Content-Type: application/json",
+      `Content-Length: ${body.length + 37}`,
+      "Connection: keep-alive",
+      "", "",
+    ].join("\r\n"), "utf8");
+    const { raw, error } = await rawExchange(port, Buffer.concat([headers, body]));
+    assert.equal(error, null);
+    assert.ok(Date.now() - started >= 40, "the incomplete body was not abandoned before its deadline");
+    assert.equal(raw.indexOf("HTTP/1.1", 9), -1, "only the terminal timeout response is written");
+    const response = parseJsonResponse(raw);
+    assert.equal(response.status, 408);
+    assert.equal(response.headers.connection, "close");
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(response.headers["content-type"], "application/json; charset=utf-8");
+    assert.equal(Number(response.headers["content-length"]), Buffer.byteLength(response.body));
+    assert.deepEqual(response.json, {
+      ok: false,
+      code: "request_timeout",
+      error: "Request body timed out before it finished. Nothing was changed.",
+    });
+    assert.equal(admitCalls(), 1, "the authorized request was admitted once and did not dispatch an incomplete body");
+
+    const fresh = await request(port, {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ op: "noSuchReadOnlyOp" }),
+    });
+    assert.equal(fresh.status, 200);
+    assert.deepEqual(fresh.json, { ok: true, items: [], total: 0, stats: null, segments: [], stages: [], roles: [] });
+    assert.equal(admitCalls(), 2);
+  });
 });
 
 test("a completed upload just over eight MiB gets 413 and the same keep-alive connection remains usable", async () => {

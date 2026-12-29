@@ -1454,3 +1454,48 @@ test("a terminal plugin 413 waits behind an earlier slow host-owned response", a
   assert.match(terminalResponse, /"code":"request_too_large"/);
   assert.equal(routes.admitCalls(), 1, "only the later plugin request reached plugin admission");
 });
+
+test("a stalled main-plugin upload gets the default terminal timeout and a fresh request still runs", async (t) => {
+  const routes = mountPluginRoutes(t);
+  const path = "/dsh-purge/own-servers";
+  const body = Buffer.from("{}", "utf8");
+  const upload = Buffer.concat([Buffer.from([
+    `POST ${path} HTTP/1.1`,
+    "Host: 127.0.0.1",
+    "Authorization: Bearer owner",
+    "Content-Type: application/json",
+    `Content-Length: ${body.length + 37}`,
+    "Connection: keep-alive",
+    "", "",
+  ].join("\r\n")), body]);
+  const started = Date.now();
+  const exchange = rawRoutesExchange(t, routes, () => upload, 30000);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(routes.admitCalls(), 1, "the authorized route is still waiting for the incomplete body");
+  const { raw, socketError } = await exchange;
+  assert.equal(socketError, null);
+  assert.ok(Date.now() - started >= 9500, "the default body deadline was allowed to elapse");
+  assert.deepEqual([...raw.matchAll(/HTTP\/1\.1 (\d+) /g)].map((match) => match[1]), ["408"], raw);
+  const separator = raw.indexOf("\r\n\r\n");
+  assert.ok(separator > 0, raw);
+  const head = raw.slice(0, separator).split("\r\n");
+  assert.equal(head[0], "HTTP/1.1 408 Request Timeout");
+  const headersBlock = `${head.slice(1).join("\r\n")}\r\n`;
+  assert.match(headersBlock, /^connection: close\r\n/im);
+  assert.match(headersBlock, /^cache-control: no-store\r\n/im);
+  const length = /^content-length: (\d+)\r\n/im.exec(headersBlock);
+  assert.ok(length);
+  assert.deepEqual(JSON.parse(raw.slice(separator + 4, separator + 4 + Number(length[1]))), {
+    ok: false,
+    code: "request_timeout",
+    error: "Request body timed out before it finished. Nothing was changed.",
+  });
+
+  // A separate connection still reaches the same handler after the timeout.
+  // An empty object is rejected by this read-only fixture without writing a file.
+  const ask = await withServer(t, (incoming, response) => routes.get(path)(incoming, response));
+  const fresh = await ask(path, "{}");
+  assert.equal(fresh.status, 400);
+  assert.deepEqual(fresh.json, { ok: false, error: "content must be a string" });
+  assert.equal(routes.admitCalls(), 2, "the handler ran only when a fresh connection supplied a complete body");
+});

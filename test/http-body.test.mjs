@@ -7,6 +7,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import {
+  DEFAULT_BODY_TIMEOUT_MS,
   DEFAULT_MAX_OVERFLOW_DRAIN_BYTES,
   DEFAULT_OVERFLOW_DRAIN_TIMEOUT_MS,
   readBoundedRequestBody,
@@ -32,6 +33,7 @@ function streamRequest(produce) {
 }
 
 test("bounded body collection defaults and small body preservation", async () => {
+  assert.equal(DEFAULT_BODY_TIMEOUT_MS, 10_000);
   assert.equal(DEFAULT_MAX_OVERFLOW_DRAIN_BYTES, 2 * 1024 * 1024);
   assert.equal(DEFAULT_OVERFLOW_DRAIN_TIMEOUT_MS, 2000);
   const request = streamRequest(async function* () {
@@ -119,10 +121,12 @@ test("a stalled post-overflow drain closes after its deadline and handles a late
     const result = await readBoundedRequestBody(request, {
       limit: 4,
       maxOverflowDrainBytes: 1024,
+      bodyTimeoutMs: 1000,
       overflowDrainTimeoutMs: 30,
     });
     assert.deepEqual(result, { ok: false, reason: "too_large", closeConnection: true });
     assert.ok(Date.now() - started >= 15, "the post-overflow deadline should be given a chance to elapse");
+    assert.ok(Date.now() - started < 500, "overflow must tighten the read deadline, not wait for its larger total");
     rejectPending(new Error("private iterator rejection after timeout"));
     await delay(25);
     assert.equal(unhandled, undefined);
@@ -133,6 +137,130 @@ test("a stalled post-overflow drain closes after its deadline and handles a late
     clearInterval(keepAlive);
     process.removeListener("unhandledRejection", observeUnhandled);
   }
+});
+
+test("a stalled or steadily trickled body times out before overflow", async () => {
+  let rejectPending;
+  const pending = new Promise((_, reject) => { rejectPending = reject; });
+  const unhandled = [];
+  const observeUnhandled = (reason) => { unhandled.push(reason); };
+  process.on("unhandledRejection", observeUnhandled);
+  // The production deadline is unref'd; keep the fixture's event loop alive
+  // while awaiting it on Node versions that honor the timer handle only.
+  const keepAlive = setInterval(() => {}, 1000);
+  try {
+    const stalledRequest = streamRequest(async function* () {
+      yield Buffer.from("retained-until-timeout");
+      await pending;
+    });
+    stalledRequest.socket = {};
+    const stalledStarted = Date.now();
+    const stalled = await readBoundedRequestBody(stalledRequest, {
+      limit: 1024, bodyTimeoutMs: 35, overflowDrainTimeoutMs: 5000,
+    });
+    assert.deepEqual(stalled, { ok: false, reason: "timeout", closeConnection: true });
+    assert.ok(Date.now() - stalledStarted >= 15);
+    assert.ok(Date.now() - stalledStarted < 1000);
+    assert.equal(stalledRequest.pauseCalls, 1);
+    assert.equal(isConnectionClosing(stalledRequest), true);
+    rejectPending(new Error("private rejection after the total deadline"));
+    await delay(25);
+    assert.deepEqual(unhandled, []);
+    assert.doesNotThrow(() => stalledRequest.emit("error", new Error("private reset after the total deadline")));
+
+    let yielded = 0;
+    const trickledRequest = streamRequest(async function* () {
+      while (true) {
+        await delay(15);
+        yielded += 1;
+        yield Buffer.from("small-piece");
+      }
+    });
+    trickledRequest.socket = {};
+    const trickled = await readBoundedRequestBody(trickledRequest, {
+      limit: 1024 * 1024, bodyTimeoutMs: 120, overflowDrainTimeoutMs: 5000,
+    });
+    assert.deepEqual(trickled, { ok: false, reason: "timeout", closeConnection: true });
+    assert.ok(yielded >= 2, "the deadline must apply to progress below the limit, not only its first read");
+    assert.equal(trickledRequest.pauseCalls, 1);
+    assert.equal(isConnectionClosing(trickledRequest), true);
+    // A late value from the previously awaited chunk is ignored. Give its
+    // generator time to settle and observe any unhandled rejection as well.
+    await delay(25);
+    assert.deepEqual(unhandled, []);
+  } finally {
+    clearInterval(keepAlive);
+    process.removeListener("unhandledRejection", observeUnhandled);
+  }
+});
+
+test("overflow never extends a total deadline that has less time left than the drain budget", async () => {
+  const keepAlive = setInterval(() => {}, 1000);
+  try {
+    const request = streamRequest(async function* () {
+      await delay(20);
+      yield Buffer.alloc(5);
+      await new Promise(() => {});
+    });
+    request.socket = {};
+    const started = Date.now();
+    const result = await readBoundedRequestBody(request, {
+      limit: 4, maxOverflowDrainBytes: 1024, bodyTimeoutMs: 150, overflowDrainTimeoutMs: 5000,
+    });
+    const elapsed = Date.now() - started;
+    assert.deepEqual(result, { ok: false, reason: "too_large", closeConnection: true });
+    assert.ok(elapsed >= 110, `returned at ${elapsed}ms, before the original total deadline had time to elapse`);
+    assert.ok(elapsed < 2000, `overflow replaced the 150ms total deadline with a ${elapsed}ms drain window`);
+    assert.equal(request.pauseCalls, 1);
+    assert.equal(isConnectionClosing(request), true);
+  } finally {
+    clearInterval(keepAlive);
+  }
+});
+
+test("the total deadline is cleared after success or a private read failure", async () => {
+  const successful = streamRequest(async function* () {
+    yield Buffer.from("complete");
+  });
+  successful.socket = {};
+  const ok = await readBoundedRequestBody(successful, { limit: 64, bodyTimeoutMs: 20 });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.buffer.toString(), "complete");
+  const failed = streamRequest(async function* () {
+    throw new Error("private early failure");
+  });
+  failed.socket = {};
+  const early = await readBoundedRequestBody(failed, { limit: 64, bodyTimeoutMs: 20 });
+  assert.deepEqual(early, { ok: false, reason: "read_error", closeConnection: false });
+  await delay(40);
+  assert.equal(isConnectionClosing(successful), false);
+  assert.equal(isConnectionClosing(failed), false);
+  assert.equal(successful.pauseCalls, 0);
+  assert.equal(failed.pauseCalls, 0);
+});
+
+test("a deadline still expires when synchronous chunks starve the timer queue", async () => {
+  const piece = Buffer.from("x");
+  let pulled = 0;
+  const request = streamRequest(() => ({
+    next() {
+      if (pulled >= 1_000_000) return { done: true };
+      pulled += 1;
+      return { done: false, value: piece };
+    },
+  }));
+  request.socket = {};
+  const started = performance.now();
+  const result = await readBoundedRequestBody(request, {
+    limit: 1_000_001,
+    bodyTimeoutMs: 10,
+    overflowDrainTimeoutMs: 5000,
+  });
+  assert.deepEqual(result, { ok: false, reason: "timeout", closeConnection: true });
+  assert.ok(performance.now() - started >= 10);
+  assert.ok(pulled < 1_000_000, "the monotonic deadline must stop an iterator whose microtasks keep timers from running");
+  assert.equal(request.pauseCalls, 1);
+  assert.equal(isConnectionClosing(request), true);
 });
 
 test("request teardown waits for the flushed response, is idempotent, and has a grace fallback", async () => {
@@ -381,6 +509,45 @@ test("large complete uploads receive the real 413 through both http.request and 
   }
 });
 
+for (const surface of [
+  { name: "Unlocked Mode", path: "/dsh-purge/unlocked", factory: createUnlockedRequestHandler },
+  { name: "Boost settings", path: "/dsh-purge/settings", factory: createBoostRequestHandler },
+]) {
+  test(`${surface.name} times out an unfinished valid-looking edit and leaves state unchanged`, async (t) => {
+    const home = temporaryHome(t);
+    const handler = surface.factory({
+      resolveHome: () => home,
+      maxBodyBytes: 1024,
+      bodyTimeoutMs: 70,
+    });
+    const port = await startServer(t, handler);
+    const before = await getJson(port, surface.path);
+    assert.equal(before.status, 200);
+
+    // A complete, valid edit that would actually change state is present, but
+    // the request has not ended and its
+    // declared content-length still expects more bytes. Finishing the read at
+    // this point would change state; the deadline must instead abandon it.
+    const completeEdit = surface.name === "Unlocked Mode"
+      ? { enabled: !before.payload.enabled, expectedRevision: before.payload.revision }
+      : { enabled: !before.payload.enabled };
+    const incomplete = await sendUnfinishedRequest(port, surface.path, Buffer.from(JSON.stringify(completeEdit)));
+    assert.equal(incomplete.status, 408);
+    assert.equal(incomplete.headers.connection, "close");
+    assert.equal(incomplete.headers["cache-control"], "no-store");
+    assert.deepEqual(incomplete.payload, {
+      ok: false,
+      code: "request_timeout",
+      error: "Request body timed out before it finished. Nothing was changed.",
+    });
+    assert.equal(incomplete.socketClosed, true);
+
+    const after = await getJson(port, surface.path);
+    assert.equal(after.status, 200);
+    assert.deepEqual(after, before, "a timeout must not apply any part of the unfinished edit");
+  });
+}
+
 test("reader options normalize fractional limits, byte budgets and timer ranges", async () => {
   const tenBytes = await readBoundedRequestBody(streamRequest(async function* () {
     yield Buffer.alloc(10);
@@ -420,14 +587,37 @@ test("reader options normalize fractional limits, byte budgets and timer ranges"
     return timer;
   };
   try {
+    const expectedDelays = [];
+    // With the default 10,000 ms total still having time left, a three-billion
+    // millisecond overflow budget is larger than the remaining window. It is
+    // normalized by the shared helper but intentionally never extends the timer.
     for (const configured of [0.5, 3_000_000_000, Number.NaN]) {
       const outcome = await readBoundedRequestBody(streamRequest(async function* () {
         yield Buffer.alloc(5);
         yield Buffer.alloc(1);
       }), { limit: 4, maxOverflowDrainBytes: 16, overflowDrainTimeoutMs: configured });
       assert.deepEqual(outcome, { ok: false, reason: "too_large", closeConnection: false });
+      expectedDelays.push(DEFAULT_BODY_TIMEOUT_MS);
+      if (configured === 0.5) expectedDelays.push(1);
+      if (Number.isNaN(configured)) expectedDelays.push(2000);
     }
-    assert.deepEqual(delays.slice(0, 3), [1, 2_147_483_647, 2000]);
+    assert.deepEqual(delays, expectedDelays);
+
+    // The overall deadline is always armed and has the same finite, clamped
+    // normalization as the drain budget. Zero and non-finite values cannot
+    // disable it.
+    for (const [configured, expected] of [
+      [0.5, 1], [3_000_000_000, 2_147_483_647], [Number.NaN, DEFAULT_BODY_TIMEOUT_MS],
+      [0, DEFAULT_BODY_TIMEOUT_MS], [-1, DEFAULT_BODY_TIMEOUT_MS],
+      [Infinity, DEFAULT_BODY_TIMEOUT_MS], [null, DEFAULT_BODY_TIMEOUT_MS],
+    ]) {
+      delays.length = 0;
+      const outcome = await readBoundedRequestBody(streamRequest(async function* () {
+        yield Buffer.from("ok");
+      }), { bodyTimeoutMs: configured });
+      assert.equal(outcome.ok, true);
+      assert.deepEqual(delays, [expected]);
+    }
 
     for (const configured of [0.5, 0, 3_000_000_000]) {
       const fixture = closeFixture();
@@ -637,6 +827,64 @@ test("discarded drain chunks do not accumulate through the deadline race", () =>
   assert.equal(report.outcome.ok, false);
   assert.equal(report.outcome.closeConnection, true);
   assert.ok(report.live < 100, `retained discarded chunks: ${report.live}`);
+});
+
+test("retained in-limit chunks become collectible after the total deadline rejects the upload", () => {
+  const moduleUrl = new URL("../lib/http-body.js", import.meta.url).href;
+  const script = `
+    import { readBoundedRequestBody } from ${JSON.stringify(moduleUrl)};
+    const refs = [];
+    const request = {
+      pause() {},
+      on() {},
+      [Symbol.asyncIterator]() {
+        let sent = 0;
+        return {
+          async next() {
+            if (sent >= 1000) {
+              return new Promise(() => {});
+            }
+            await new Promise((resolve) => setImmediate(resolve));
+            const chunk = Buffer.alloc(1024);
+            refs.push(new WeakRef(chunk));
+            sent += 1;
+            return { done: false, value: chunk };
+          },
+        };
+      },
+    };
+    const result = readBoundedRequestBody(request, {
+      limit: 1024 * 1024,
+      bodyTimeoutMs: 80,
+      overflowDrainTimeoutMs: 1000,
+    });
+    const keepAlive = setInterval(() => {}, 1000);
+    const outcome = await result;
+    clearInterval(keepAlive);
+    let live = refs.length;
+    const allowedLive = Math.max(5, Math.floor(refs.length / 10));
+    for (let attempt = 0; attempt < 50 && live > allowedLive; attempt += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+      global.gc();
+      await new Promise((resolve) => setImmediate(resolve));
+      global.gc();
+      live = refs.reduce((count, ref) => count + (ref.deref() ? 1 : 0), 0);
+    }
+    process.stdout.write(JSON.stringify({ total: refs.length, live, outcome }));
+    process.exit(outcome.reason === "timeout" && outcome.closeConnection === true
+      && refs.length >= 10 && live <= allowedLive ? 0 : 1);
+  `;
+  const child = spawnSync(process.execPath, [
+    "--expose-gc", "--input-type=module", "--eval", script,
+  ], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(child.status, 0, `${child.stdout}\n${child.stderr}`);
+  const report = JSON.parse(child.stdout);
+  assert.ok(report.total >= 10, `the generator yielded only ${report.total} chunks before the deadline`);
+  assert.equal(report.outcome.ok, false);
+  assert.equal(report.outcome.reason, "timeout");
+  assert.equal(report.outcome.closeConnection, true);
+  assert.ok(report.live <= Math.max(5, Math.floor(report.total / 10)),
+    `retained in-limit chunks after the total deadline: ${report.live}/${report.total}`);
 });
 
 test("an ordinary error reply after abandoned input closes its connection instead of stranding a keep-alive peer", async (t) => {

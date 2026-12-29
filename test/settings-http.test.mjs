@@ -37,7 +37,7 @@ async function withServer(t, handler) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const address = server.address();
-  return async function request({ method = "GET", body, headers = {} } = {}) {
+  const request = async function request({ method = "GET", body, headers = {} } = {}) {
     return new Promise((resolve, reject) => {
       const payload = body === undefined ? null : Buffer.from(body);
       const requestHeaders = { ...headers };
@@ -62,6 +62,8 @@ async function withServer(t, handler) {
       outgoing.end();
     });
   };
+  request.port = address.port;
+  return request;
 }
 
 function mountPluginRoutes(t) {
@@ -533,4 +535,58 @@ test("legacy settings reject interrupted and post-overflow reads without changin
   assert.equal(readBoost(home), originalBoost);
   assert.deepEqual(readTuning(home), originalTuning);
   assert.deepEqual(diagnostics, []);
+});
+
+test("an unfinished Boost body returns a fixed terminal 408 without changing either setting", async (t) => {
+  const home = temporaryHome(t);
+  const originalBoost = readBoost(home);
+  const originalTuning = readTuning(home);
+  const diagnostics = [];
+  const handler = createBoostRequestHandler({
+    resolveHome: () => home,
+    bodyTimeoutMs: 70,
+    onDiagnostic: (code) => diagnostics.push(code),
+  });
+  const request = await withServer(t, handler);
+  const partial = Buffer.from('{"rewind":true,"padding":"partial');
+  const started = Date.now();
+  const result = await new Promise((resolve, reject) => {
+    const outgoing = http.request({
+      host: "127.0.0.1",
+      port: request.port,
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(partial.length + 40),
+      },
+    }, (incoming) => {
+      const chunks = [];
+      incoming.on("data", (chunk) => chunks.push(chunk));
+      incoming.on("end", () => {
+        const raw = Buffer.concat(chunks).toString("utf8");
+        resolve({ status: incoming.statusCode, headers: incoming.headers, raw, json: JSON.parse(raw) });
+      });
+    });
+    outgoing.on("error", reject);
+    outgoing.flushHeaders();
+    outgoing.write(partial);
+  });
+  assert.ok(Date.now() - started >= 40, "the incomplete body was not timed out before its deadline");
+  assert.equal(result.status, 408);
+  assert.equal(result.headers.connection, "close");
+  assert.equal(result.headers["cache-control"], "no-store");
+  assert.equal(result.headers["content-type"], "application/json; charset=utf-8");
+  assert.equal(Number(result.headers["content-length"]), Buffer.byteLength(result.raw));
+  assert.deepEqual(result.json, {
+    ok: false,
+    code: "request_timeout",
+    error: "Request body timed out before it finished. Nothing was changed.",
+  });
+  assert.equal(readBoost(home), originalBoost);
+  assert.deepEqual(readTuning(home), originalTuning);
+  assert.deepEqual(diagnostics, []);
+  const fresh = await request({ method: "GET" });
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.json.enabled, originalBoost);
+  assert.equal(fresh.json.rewind, originalTuning.rewind === true);
 });
