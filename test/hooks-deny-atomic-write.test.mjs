@@ -100,16 +100,23 @@ test("a rename failure removes only the owned randomized stage and preserves the
   const root = temporaryDirectory(t);
   const target = hookDenySettingsPath(root);
   const legacy = legacyTempPath(target);
-  fs.mkdirSync(target, { recursive: true });
-  fs.writeFileSync(path.join(target, "keep.txt"), "existing directory sentinel");
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, '{\n  "hooksDenyBypass": true\n}\n');
   fs.writeFileSync(legacy, "legacy path sentinel");
-
+  const denied = Object.assign(new Error("synthetic rename failure"), { code: "EACCES" });
+  const renames = [];
+  patchBuiltin(t, fs, "renameSync", (from, to) => {
+    renames.push([from, to]);
+    throw denied;
+  });
   assert.throws(
     () => withLegacyClock(() => saveHookDenySettings(root, { hooksDenyBypass: false })),
-    (error) => error instanceof Error && typeof error.code === "string",
+    (error) => error === denied,
   );
-  assert.equal(fs.lstatSync(target).isDirectory(), true);
-  assert.equal(fs.readFileSync(path.join(target, "keep.txt"), "utf8"), "existing directory sentinel");
+  assert.equal(renames.length, 1);
+  assert.equal(renames[0][1], target);
+  assert.match(path.basename(renames[0][0]), /^hooks-deny\.json\.\d+\.[0-9a-f-]{36}\.tmp$/);
+  assert.equal(fs.readFileSync(target, "utf8"), '{\n  "hooksDenyBypass": true\n}\n');
   assert.equal(fs.readFileSync(legacy, "utf8"), "legacy path sentinel");
   assert.deepEqual(fs.readdirSync(path.dirname(target)).sort(), ["hooks-deny.json", path.basename(legacy)].sort());
 });

@@ -433,22 +433,37 @@ Round 36 registers seven top-level disposable-filesystem cases in both the defau
 
 The direct tests and real platform-configuration and settings caller checks use disposable directories. Deterministic patches to `crypto.randomUUID()` and `fs` open/sync/close builtins are restored and ESM exports resynchronized in cleanup. These tests do not assert POSIX mode bits on disk, unsupported-sync behavior on a real filesystem, destination symlink or hard-link policy, cleanup-error attachment after a failed unlink, parent-directory `fsync`, concurrent writers, disk-full, crash or power loss. They do not mount HTTP or the CLI, run the uninstaller or invoke a model; `lib/hooks-deny.js` is outside this suite; its separate local writer is covered next.
 
-#### Exclusive hooks-deny settings staging — `test/hooks-deny-atomic-write.test.mjs`
+#### Hooks-deny settings staging and save safeguards — `test/hooks-deny-atomic-write.test.mjs`
 
-Round 37 registers eight top-level disposable-filesystem cases in both the default runner and the curated release-safety source list. They call the real `saveHookDenySettings()`, `loadHookDenySettings()` and `hookDenySettingsPath()` helpers directly; no live profile, HTTP route, CLI, tool registration or model is exercised.
+Round 37 registers eight top-level disposable-filesystem cases in both the default runner and the curated release-safety source list. They call the real `saveHookDenySettings()`, `loadHookDenySettings()` and `hookDenySettingsPath()` helpers directly; no live profile, HTTP route, CLI, tool registration or model is exercised. Round 40 keeps those eight cases while changing the rename-failure fixture to a valid regular target so the strict save pre-read still reaches the staging helper; the new save-safeguards suite is documented next.
 
 | Area | Assertion |
 |---|---|
 | Planted predictable file | With the clock fixed to the inherited timestamp, repeated saves replace the regular target, preserve a sentinel at the predictable legacy sibling, return the existing fields and reload with the saved boolean. |
 | Supported predictable-name symlink | Where file symlinks are supported, the legacy path remains a link to an external victim with unchanged bytes while a real save writes a regular settings file; unsupported creation records a diagnostic and skips only this case. |
-| Real rename obstruction | A target directory with a sentinel blocks rename. The native error keeps a string code; target directory and planted legacy file remain and only the owned randomized sibling is removed. |
+| Injected rename failure | A valid regular target and planted legacy sentinel are present while `fs.renameSync()` is patched to throw one `denied` error with code `EACCES`. The same error propagates, rename is attempted once from a random-UUID sibling matching the expected pattern to the target, the target and legacy bytes remain and no temporary file is left. |
 | Exclusive random open | A fixed predicted UUID exposes a preexisting collision sibling. `openSync()` is called once with that exact path, `wx` and mode `0600`, `EEXIST` propagates and target, legacy sentinel and collision bytes remain. |
 | Selected sync errors | `EINVAL` and `ENOTSUP` from `fsyncSync()` are ignored and saves commit. A synthetic `EIO` object propagates by identity, the previous target remains and the owned sibling is removed. |
 | Write failure cleanup | A synthetic `ENOSPC` object from `writeFileSync()` propagates by identity with no `cleanupError` and unchanged target; the owned sibling is removed. |
 | Primary error with cleanup failure | After a write `ENOSPC`, patched cleanup closes the real descriptor and throws a synthetic `EIO`. The write error stays primary, the non-enumerable `cleanupError` is that cleanup error, close is called once and the target remains with no owned temporary file. |
 | Single primary close failure | A patched close closes the real descriptor and throws a synthetic `EIO`. The same error propagates once, no `cleanupError` is attached, the previous target remains and cleanup removes the owned sibling without a second close. |
 
-All cases use disposable directories. Where clock, UUID, sync, open, write or close behavior is controlled, the builtin patches are restored and ESM exports resynchronized before temporary directories are removed. These tests do not assert on-disk POSIX modes, a real filesystem unsupported-sync error, destination symlink or hard-link policy, an injected cleanup-unlink failure, UUID-collision retry, parent-directory durability, real disk exhaustion, concurrent writers, crash or power loss. The lenient loader fallback remains unchanged and no end-to-end route or process test is added.
+All cases use disposable directories. Where clock, UUID, sync, open, write, close or rename behavior is controlled, the builtin patches are restored and ESM exports resynchronized before temporary directories are removed. These tests do not assert on-disk POSIX modes, a real filesystem unsupported-sync error, destination symlink or hard-link policy, an injected cleanup-unlink failure, UUID-collision retry, parent-directory durability, real disk exhaustion, concurrent writers, crash or power loss. The lenient loader is unchanged; strict save acceptance and refusal are covered next.
+
+#### Hooks-deny settings save safeguards — `test/hooks-deny-settings-state.test.mjs`
+
+Round 40 registers six top-level disposable-filesystem cases in both the default runner and the curated release-safety source list. They call real `saveHookDenySettings()`, `loadHookDenySettings()` and `hookDenySettingsPath()` helpers; no mounted route, CLI, tool registration, model or live profile is exercised.
+
+| Area | Assertion |
+|---|---|
+| Healthy saves | An absent leaf saves defaults with the existing return shape and canonical JSON; valid false updates and a valid regular document with an unknown extra key save successfully. The unknown key is omitted on rewrite, a non-boolean patch value retains the current boolean and no staging sibling remains. |
+| Invalid documents | Eighteen empty, whitespace, truncated, trailing-garbage, primitive, array, wrong bypass type and top-level reserved-key documents each produce the exact fixed error with a native Error cause. Both default and false saves are refused, original bytes and an unrelated sibling are unchanged and no owned stage remains; lenient reads stay non-throwing with a boolean value. |
+| Directory leaf | A directory at the settings path plus its sentinel file and an unrelated sibling survive a refused save; the lenient read still returns its fallback boolean. |
+| Supported links | Where file links are supported, a live link to external private bytes is refused without changing the target or creating a sibling stage. A dangling link to an absent path is also refused; the link stays and the external target is not created. Unsupported link creation records a diagnostic and skips that link case. |
+| Injected read failure | A patched `fs.readFileSync()` throws one `EIO` object for the settings file. The save throws the fixed error with that same object as `cause`, valid original bytes and directory contents stay unchanged and the lenient read still succeeds with its fallback. Cleanup restores the builtin and resynchronizes ESM exports. |
+| Blocking parent | A regular file occupies the intended parent directory. The save throws the fixed error with a native Error cause, while the file's sentinel bytes and parent directory contents remain unchanged. |
+
+All cases use disposable directories and real helper calls. These tests assert the fixed path-free message, an Error cause and no owned staged sibling on each refusal; they do not assert exact native cause codes, mount HTTP, exercise the CLI, tools or a live profile, test a BOM or unknown-key payload semantics, inspect ancestor or hard links, pin descriptors, validate concurrent writers or relinking, enforce POSIX mode bits, or exercise real disk-full, crash or power-loss recovery. Early parent creation and the existing exclusive staging helper's propagation and cleanup remain covered only by the listed direct cases.
 
 #### Nuclei template index boundaries — `test/redteam-nuclei-index.test.mjs`
 
