@@ -316,6 +316,22 @@ Round 28 runs the real main-plugin route installer over a fake owner-admission h
 
 The suite is registered in both the default runner and curated release-safety list. It exercises real Node request parsing and the real route wrapper with a controlled principal, not a live DSH owner session or packaged desktop client. It mounts no real host work, does not inject permission-denied, disk-full or rename faults, and asserts neither warning text nor every possible malformed URL. It does not cover a hard-linked grant destination, concurrent writers, parent-directory-pinned reads, an externally oversized audit file or process-kill recovery.
 
+#### Scoring evidence preservation — `test/redteam-score-persistence.test.mjs`
+
+Round 29 opens real `RedteamStore` SQLite profiles only on disposable temporary roots and uses real SQLite triggers, filesystem obstructions and a conditional directory link. Its eight top-level cases cover:
+
+| Area | Assertion |
+|---|---|
+| Archived purge and idempotence | Retired legacy and built-in rows with evidence are archived as JSON with their points and hits, including Unicode evidence, before removal. Current built-in and operator custom points and custom hits remain; a second seed and board read are idempotent, and the purge returns its relative `archiveFile`. |
+| Distinct exclusive archives | Separate purge/seed cycles create four different timestamp/random archive names; no archive overwrites an earlier one. |
+| Archive obstruction and recovery | A regular file where the `runs` directory belongs makes archiving fail. Legacy rows and hits stay readable, the seed reports `archiveFailed`, and the board summary exposes `legacyArchiveFailed`; removing the obstruction permits a retried purge that archives and removes them. |
+| Linked archive directory | A directory junction or symlink to an external directory is refused when supported by the host; legacy rows/hits remain and the external directory is not used for archive writes. |
+| SQL delete rollback and retry | A `BEFORE DELETE` trigger aborts point removal after hit deletion and archiving have run. Both tables roll back to their rows, the already completed archive remains as an extra copy, and retry after dropping the trigger succeeds with a second archive file. |
+| Backfill and metadata errors | One trigger rejects the built-in backfill update; a separate `BEFORE UPDATE OF name` trigger rejects metadata synchronization after backfill. Each SQL error propagates to the direct caller instead of being swallowed. |
+| Custom delete transaction | A delete trigger rolls back prior hit removal and keeps the custom point. After recovery, deletion returns `{deleted, deletedHits: 2}`, removes all its hits, preserves a built-in point, and keeps branded errors for built-in or missing point IDs. |
+
+The default runner and curated release-safety list include this suite. Cleanup closes SQLite and removes temporary roots. These are direct store tests: no HTTP route, desktop client, live profile, external concurrent writer, `SIGKILL`/power-loss simulation or disk-full fault is exercised. Seeding does not wrap missing-point insertion or metadata sync in the purge transaction; an archive file can legitimately remain after SQL rollback, and cleanup errors are not exposed through scored-list summaries.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
