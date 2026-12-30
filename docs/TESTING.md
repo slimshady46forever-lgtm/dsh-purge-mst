@@ -303,6 +303,19 @@ Round 27 uses disposable temporary profiles and a real Node HTTP server bound to
 
 The suite is registered in both the default runner and curated release-safety list. The HTTP fixture proves wrapper behavior for the controlled principal and real Node request parsing, not a live DSH owner session. It does not inject permission-denied or disk-full errors, fail the atomic writer, race concurrent writers, simulate crash recovery, contact a model, or validate the prebuilt desktop UI. Direct helper validation errors and mounted generic `500` responses are intentionally different surfaces; see [Security model](SECURITY_MODEL.md) for the remaining trust boundaries.
 
+#### Host control route failures — `test/host-control-routes.test.mjs`
+
+Round 28 runs the real main-plugin route installer over a fake owner-admission host and a Node loopback HTTP server. A single keep-alive client reuses one socket. The suite uses disposable `DSH_HOME` directories and covers four top-level cases:
+
+| Area | Assertion |
+|---|---|
+| Audit normal behavior | Empty state returns an empty list; logged records come back newest first and honor `limit`; the client reuses its socket; `POST` returns `405` with the GET allowance and does not change log bytes. |
+| Audit failure projection and recovery | A directory at `audit.jsonl` returns the fixed `500 audit_read_failed` reply without the private path or native diagnostic. Removing it recovers to an empty list on the same socket. A hard link to an outside file is also refused without returning its marker content, and the outside bytes remain unchanged. |
+| Drill authorization normal behavior | `GET` returns the existing always-granted stub fields including `path`. `POST` replaces an existing valid grant with a timestamped JSON record and leaves no temporary sibling. `PUT` returns `405` and changes nothing. |
+| Drill failure preservation and recovery | A regular file where the parent directory belongs yields the fixed `500 drill_grant_update_failed` reply without native diagnostics or path and leaves its bytes. With the destination replaced by a non-empty directory, the same failure leaves the directory and sentinel intact and leaves no temporary files. After removing that directory, a POST on the same socket succeeds. |
+
+The suite is registered in both the default runner and curated release-safety list. It exercises real Node request parsing and the real route wrapper with a controlled principal, not a live DSH owner session or packaged desktop client. It mounts no real host work, does not inject permission-denied, disk-full or rename faults, and asserts neither warning text nor every possible malformed URL. It does not cover a hard-linked grant destination, concurrent writers, parent-directory-pinned reads, an externally oversized audit file or process-kill recovery.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
