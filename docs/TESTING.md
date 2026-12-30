@@ -417,6 +417,22 @@ Round 35 uses disposable temporary profiles and direct calls to the real `lib/ru
 
 These are direct-helper, disposable-filesystem tests. They do not mount HTTP or run the CLI or uninstaller end to end, inject a backup-unlink failure after a successful copy, force a later copy failure after an earlier target has already been restored, assert that every temporary path is absent after a fault, test hard-linked regular backups, or exercise concurrent relink/writer races or crash and power-loss recovery.
 
+#### Exclusive red-team settings staging — `test/redteam-atomic-write.test.mjs`
+
+Round 36 registers seven top-level disposable-filesystem cases in both the default runner and the curated release-safety source list.
+
+| Area | Assertion |
+|---|---|
+| Legacy predictable name | With the clock fixed to the inherited timestamp, two direct settings writes replace the target while a planted legacy temporary file keeps its sentinel bytes. No new temporary file remains. |
+| Real writer callers | `savePlatformConfig()` and `saveMaxAgents()` succeed with the fixed clock and leave a preexisting legacy-name file untouched. Configuration reload and the settings save value are checked. |
+| Supported legacy symlink | Where file symlinks are available, a legacy temporary path linked to an external file is left as a link and the external bytes stay unchanged while `saveMaxAgents()` writes a regular `settings.json`. Unsupported-link codes record a diagnostic and skip only this conditional case. |
+| Rename failure | A target directory with a sentinel blocks the real rename. The original filesystem error with a string code propagates; target sentinel and planted legacy path remain, with no random temporary file left. |
+| Exclusive randomized open | A mocked fixed UUID predicts the staging sibling. A sentinel already at that path yields `EEXIST`, the open call is exactly that path with `wx` and requested mode `0600`, and neither target nor preexisting sibling changes. |
+| Selected `fsync` failures | Mocked `fsyncSync()` errors with `EINVAL` and `ENOTSUP` are ignored and writes commit. A synthetic `EIO` object propagates with identity preserved, the prior target bytes stay, and the owned temporary file is removed. |
+| Single close and propagation | A mock closes the real descriptor and then throws one synthetic `EIO` object. That object propagates, the call count is one, no `cleanupError` property is attached, the prior target bytes stay and no temporary file remains. |
+
+The direct tests and real platform-configuration and settings caller checks use disposable directories. Deterministic patches to `crypto.randomUUID()` and `fs` open/sync/close builtins are restored and ESM exports resynchronized in cleanup. These tests do not assert POSIX mode bits on disk, unsupported-sync behavior on a real filesystem, destination symlink or hard-link policy, cleanup-error attachment after a failed unlink, parent-directory `fsync`, concurrent writers, disk-full, crash or power loss. They do not mount HTTP or the CLI, run the uninstaller or invoke a model; `lib/hooks-deny.js` is outside this suite and change.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
