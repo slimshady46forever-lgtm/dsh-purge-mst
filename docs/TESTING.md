@@ -270,6 +270,23 @@ Round 25 opens real `RedteamStore` SQLite files only on disposable temporary roo
 
 The default runner and curated release-safety list include this suite. Tests close database handles before temporary-directory cleanup. They inject stored rows and success-path migrations only: they do not cover migration SQL failure, concurrent writers, real profile upgrades, evidence attachment operations, arbitrary database recovery, or packaged shell behavior.
 
+#### Evidence attachment persistence — `test/redteam-attachments.test.mjs`
+
+Round 26 opens real `RedteamStore` SQLite profiles only on disposable temporary roots and closes every handle before cleanup. The suite uses real file descriptors, buffers and SQLite triggers rather than mocked filesystem successes. It covers eight top-level cases:
+
+| Area | Assertion |
+|---|---|
+| Screenshot happy paths | New exclusive files preserve real PNG and JPEG-like bytes, metadata, hash, byte count and MIME; deleting the owning row removes the file after commit. |
+| Screenshot name ownership | A supplied duplicate or orphan file, and on case-insensitive hosts a case-only alias, cannot overwrite existing bytes; a refused input leaves no new row or cleanup of another file. |
+| Screenshot SQL abort | A real `BEFORE INSERT` trigger refusal removes only the file opened by that call; supplied and generated retry names are owned by the failed operation. |
+| Screenshot deletion outcomes | A real `BEFORE DELETE` refusal keeps row and bytes. After a committed delete, missing, shared and unlink-failure cases return accurate additive flags; a tampered unrelated row does not retain an innocent file. |
+| Attack-file transaction | A replacement swaps bytes with its row; real `BEFORE INSERT` and `BEFORE UPDATE` refusals restore the old row and body. |
+| Attack-file path collisions | Raw targets reducing to one path are refused instead of overwriting another row; distinct names sharing one slug keep their own bytes. |
+| Serialized concurrent writer | A child Node process stages an attack file while the parent holds `BEGIN IMMEDIATE`; after the parent commits a colliding row, the child awakes, rechecks under its own write lock, rejects with the fixed public error and preserves parent bytes and row. |
+| Links and size limits | Text, base64 and path inputs over `8 MiB`, and a sparse `64 MiB` path source, are refused. Path sources are checked for regular-file type and logical size before reading; text and base64 inputs are rejected after Buffer conversion or decoding. Replacing a hard-linked destination preserves the outside file, directory sources and linked source or destination path components (conditional junctions on supporting hosts) are refused without modifying outside bytes, and reading linked legacy screenshot or attack-file paths is refused. |
+
+The suite is registered in the default runner and curated release-safety source list. It mounts no HTTP route or desktop client, touches no live profile or downloaded sample, does not inject operating-system read/write/unlink faults or crashes and does not prove recovery after `SIGKILL` or power loss. `deleteShot()` can legitimately return a deleted row with failed post-commit cleanup; retry safety and hidden-file cleanup after such failures remain operator-visible limits.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
