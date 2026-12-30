@@ -361,6 +361,20 @@ Round 31 calls the actual filesystem-backed payload helpers with disposable `DSH
 
 The suite is registered in both the default and curated release-safety runs. It does not inject failures after exclusive staging, assert actual mode bits or `fsync` behavior, test hard links, ancestor links or file-size limits, validate all nested row semantics, or exercise concurrent writers/link swaps, process crashes, a live profile, desktop shell or model. Tool calls in the wrapper case are direct fixture calls, not executed payloads.
 
+#### Role prompt file boundaries — `test/redteam-prompt-boundaries.test.mjs`
+
+Round 32 opens actual disposable `RedteamStore` profiles and calls store methods and `dispatch()`. Five top-level cases keep all fixtures under temporary roots, close SQLite handles and remove the trees during cleanup. Supported file-symlink cases run only where the host creates those links; unsupported creation emits a diagnostic and returns early.
+
+| Area | Assertion |
+|---|---|
+| Linked role file | After saving a customized sibling plan, replacing `recon.md` with a file link to external bytes is refused by listing, refresh with and without force, save, single reset and reset-all through direct or dispatcher calls. The branded public message and stack omit the external marker and path; external bytes, healthy sibling and manifest stay intact and no recovery backup appears. |
+| Dangling role link | With `plan.md` linked to a nonexistent external target, directory listing, refresh, save and reset calls refuse it without creating the target, changing healthy sibling files or adding backups. The public refusal does not disclose the outside path. |
+| Damaged manifest paths | An existing regular manifest replaced by a link to invalid external bytes is refused by manifest read/write, listing, refresh, save and reset paths without changing the target, healthy roles or siblings. Replacing it with a dangling link refuses creation through read, save and refresh paths and leaves the target absent. |
+| Directory obstruction | A directory at the recon role or at the manifest path is refused by the relevant reads and writes. Reset-all does not reset the other five healthy role files or add backups when preflight finds the obstruction; a fresh profile also checks a directory at the manifest path. |
+| Regular recovery copy | A customized regular role survives a forced default refresh as exactly one `.bak-*` copy beside it, with the default written to the role and the manifest updated. Repeating forced refresh with unchanged content creates no additional backup; a healthy regular role remains readable. |
+
+The suite is registered in both the default runner and curated release-safety list. These are check-time filesystem and direct-dispatch tests: no HTTP handler, tool registration or model invocation is exercised, and there is no injected read/write/copy failure, deterministic backup-name collision, POSIX mode assertion, hard-link or ancestor-link test, concurrent writer or link swap, process crash or live-profile/desktop run.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
