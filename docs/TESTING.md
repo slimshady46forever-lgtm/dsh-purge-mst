@@ -218,6 +218,19 @@ Round 20 adds direct production `importFileTree()` cases against temporary homes
 
 The default test runner includes this suite, and the curated release-safety list includes its source and `lib/skills.js`. The mounted regression in `test/host-write-guard.test.mjs` sends a tree containing a valid first entry and a wildcard-invalid later entry to the real main-plugin `/dsh-purge/skills` handler: it receives fixed HTTP `500` `skills_request_failed` with no raw path, direct message or private marker, and a status request confirms the first entry was not installed. A subsequent portable tree imports with HTTP `200`. Direct cases cover plain `importFileTree()` errors; HTTP cases cover the outer projection separately. These tests do not exercise a host-owned skill reader, direct-path alias through HTTP, concurrent rename/link swaps, all filesystems, injected native I/O failures or a packaged desktop profile.
 
+#### Version and update controls — `test/redteam-update-http.test.mjs`
+
+Round 22 mounts the real default workbench handler on loopback with a temporary profile and injects only read-only `updateDeps`. Every subprocess and GitHub reply is a local fixture; no package manager, installer, network registry, or restart runs.
+
+| Area | Assertion |
+|---|---|
+| Side-effect-free refusal | `updateApply` returns the exact disabled payload with `installed: false` and `restarting: false` for absent, semver, shell-metacharacter, and file targets. The throwing dependency traps are never called and the temporary profile has no new log or restart artifact. |
+| Registry and network failures | A nonzero process result, invalid successful stdout, rejected/throwing lookup, and malformed or prerelease GitHub tags yield only fixed text. Markers placed in stdout, stderr, error messages, paths, and unexpected tag suffixes never appear in the response. |
+| Valid read-only results | Injected npm stdout with a quoted optional-v version returns a clean version, and a pnpm lockfile selects pnpm with the same fixed argument vector. Stable GitHub tag fallback selects the highest numeric stable version, reports update availability and a locally newer unpublished build with clear notes. |
+| Source-linked and package identity cases | The initial version status for a source-linked temporary profile returns manual guidance and a running-agent warning without invoking lookups; apply still refuses. Six invalid installed identities, including shell text, a flag-like name, an incomplete scope, newline, an oversized scoped name, and a non-string, are rejected before any dependency runs. |
+
+The default suite and curated release-safety source list include this file and `lib/redteam/ui.js`. The cases establish the injected-dependency API contract only. They do not launch the inherited update implementation, install a package, contact npm/GitHub, or prove behavior of the packaged desktop shell. The prebuilt client code is unchanged; its response handling is inspected as compatible, not browser-tested here.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
