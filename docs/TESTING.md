@@ -389,6 +389,20 @@ Round 33 uses the real `EvidenceLedger` and a fresh in-memory SQLite `DatabaseSy
 
 These fixtures exercise the ledger implementation and real SQLite in memory only. They do not mount HTTP, register or call the tool wrapper, invoke a model, use a durable profile directory or live desktop host, test `UnknownRegistry`, repair historical inconsistent rows, or inject concurrent writers, disk faults, process crashes or power loss. The throwing-getter case confirms that the caught message is returned by `record()`, not that caller-provided exception text is redacted.
 
+#### Transactional bundle import — `test/redteam-import-bundle.test.mjs`
+
+Round 34 uses disposable real `RedteamStore` databases and a separate raw SQLite handle for five top-level cases. The suite is registered in both the default runner and the curated release-safety list.
+
+| Area | Assertion |
+|---|---|
+| Complete import | A rich bundle with a scan session, segment, asset, name, port, service, fingerprint, observations and explicit edge returns one scan ID and the expected counts and stats. The raw database holds one scan with `finished_at: null`, the stored segment/asset/port/service rows, five observations and two edges (one auto-created). |
+| Later invalid asset | Appending a second asset with no IP throws a native SQLite constraint or binding error (`NOT NULL` on Node 26, a binding `TypeError` on Node 22); all nine counted relational tables are empty and stats report no inventory. |
+| Invalid port and retry | A string port that fails insertion rolls back every row. A subsequent valid direct import on the same store commits scan ID 1 and its asset. |
+| Invalid edge and dispatcher retry | Setting an explicit edge source kind to `null` rolls back the earlier valid asset writes. Retrying a complete rich bundle through `dispatch()` succeeds with one explicit edge and scan ID 1. |
+| Trigger rollback | A persistent `BEFORE INSERT ON port` trigger using `RAISE(ROLLBACK, ...)` throws its original message instead of a rollback-state error. All counted tables remain empty; after dropping the trigger, a valid import succeeds. |
+
+These tests call the real store directly, with one dispatcher retry, against temporary on-disk SQLite databases and a raw connection for queries and trigger setup. They do not exercise `asset_fts`, mounted HTTP, the registered tool wrapper, nested caller transactions, concurrent processes, injected disk/OS faults or crash and power-loss recovery.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
