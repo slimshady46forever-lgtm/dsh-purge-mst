@@ -375,6 +375,20 @@ Round 32 opens actual disposable `RedteamStore` profiles and calls store methods
 
 The suite is registered in both the default runner and curated release-safety list. These are check-time filesystem and direct-dispatch tests: no HTTP handler, tool registration or model invocation is exercised, and there is no injected read/write/copy failure, deterministic backup-name collision, POSIX mode assertion, hard-link or ancestor-link test, concurrent writer or link swap, process crash or live-profile/desktop run.
 
+#### Evidence ledger snapshot integrity — `test/redteam-evidence-ledger.test.mjs`
+
+Round 33 uses the real `EvidenceLedger` and a fresh in-memory SQLite `DatabaseSync` handle for five direct cases. The suite is registered in both the default runner and curated release-safety list.
+
+| Area | Assertion |
+|---|---|
+| Normalized round trip | Parameters with undefined, function, symbol, bigint, `NaN`, both infinities, `-0`, a sparse array and a `Date`; special result and limitations values; and reversed supporting IDs produce one observation. The stored snapshot contains only the documented JSON-safe conversions, both original and read-back inputs verify, duplicate identity ignores supporting-ID order while the first stored order remains, list/count helpers see the row, and raw SQLite holds one row. |
+| Legacy identifier | An ordinary observation with nested scan parameters/result, limitations and supporting IDs produces the exact identifier measured from the previous implementation; it remains readable and verifies. |
+| Claim upgrading and rollback | Normalized claim recording resolves undefined parameters to `null`. A circular verified result throws the fixed error, with evidence/link counts and unresolved-claim count unchanged. A later JSON-safe upgrade succeeds, stores the normalized verified result, records the verifying agent and original source, and reduces the unresolved count. |
+| Invalid metadata and cycles | Null/array roots, circular parameters/result/limitations, a throwing parameter getter, numeric or bigint `source_agent`, and undefined, bigint or sparse-hole supporting IDs each return the expected `ok:false,error` and leave the evidence table empty. Repeated references to one shared non-cyclic object are accepted in parameters and result. |
+| Tamper detection | Changing a stored result through raw SQLite SQL makes `get()`, `list()` and `verify()` reject the row with an evidence-integrity mismatch. |
+
+These fixtures exercise the ledger implementation and real SQLite in memory only. They do not mount HTTP, register or call the tool wrapper, invoke a model, use a durable profile directory or live desktop host, test `UnknownRegistry`, repair historical inconsistent rows, or inject concurrent writers, disk faults, process crashes or power loss. The throwing-getter case confirms that the caught message is returned by `record()`, not that caller-provided exception text is redacted.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
