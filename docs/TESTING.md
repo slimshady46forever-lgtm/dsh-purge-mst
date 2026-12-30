@@ -287,6 +287,22 @@ Round 26 opens real `RedteamStore` SQLite profiles only on disposable temporary 
 
 The suite is registered in the default runner and curated release-safety source list. It mounts no HTTP route or desktop client, touches no live profile or downloaded sample, does not inject operating-system read/write/unlink faults or crashes and does not prove recovery after `SIGKILL` or power loss. `deleteShot()` can legitimately return a deleted row with failed post-commit cleanup; retry safety and hidden-file cleanup after such failures remain operator-visible limits.
 
+#### Platform configuration and settings state — `test/redteam-config-state.test.mjs`
+
+Round 27 uses disposable temporary profiles and a real Node HTTP server bound to loopback around the extracted `createRedteamApiHandler()`, with a controlled owner-admission fixture. It writes no live profile and launches no desktop or browser client. The suite covers seven top-level cases:
+
+| Area | Assertion |
+|---|---|
+| Unreadable platform state | Invalid JSON, truncated input and non-object top-level values load the existing unavailable default and refuse direct and dispatcher saves with the fixed branded error; original bytes remain untouched. |
+| Valid platform updates | Partial notes edits preserve unrelated fields, custom tool paths, environment whitespace and adapt flags; toolkit assignment and valid `tools`/`env` updates save; wrong-shaped roots, maps or values and reserved own keys are refused without changing bytes or polluting `Object.prototype`. |
+| Platform read isolation | A valid top-level file with reserved or non-string entries inside `tools`/`env` still loads without those entries; a successful notes-only save omits them on disk and retains supported string entries. |
+| Unreadable settings | Invalid JSON, truncated input and non-object values read as the empty fallback but refuse writes with the fixed branded error and unchanged bytes; malformed or reserved-key patches are also refused directly. |
+| Valid settings state | Partial edits preserve ordinary custom keys (including an existing nested object) across subsequent agent-limit updates; accepted agent limits are clamped or defaulted while wrong-shaped values and top-level reserved keys are refused. |
+| Real filesystem read failures | A directory placed at the actual configuration or settings file path produces unreadable fallback reads and branded refusal from every corresponding writer; the directory and its entries remain unchanged. |
+| Mounted HTTP boundary | Four corrupt-file operations each return identical generic HTTP `500 redteam_operation_failed` and `cache-control: no-store` without fixture paths or embedded values (the handler logs code-shaped warnings at runtime, not asserted by the test). After repairing files, valid platform and agent-limit saves return `200` alongside preserved custom state. |
+
+The suite is registered in both the default runner and curated release-safety list. The HTTP fixture proves wrapper behavior for the controlled principal and real Node request parsing, not a live DSH owner session. It does not inject permission-denied or disk-full errors, fail the atomic writer, race concurrent writers, simulate crash recovery, contact a model, or validate the prebuilt desktop UI. Direct helper validation errors and mounted generic `500` responses are intentionally different surfaces; see [Security model](SECURITY_MODEL.md) for the remaining trust boundaries.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
