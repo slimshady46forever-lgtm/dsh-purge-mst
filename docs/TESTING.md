@@ -431,7 +431,24 @@ Round 36 registers seven top-level disposable-filesystem cases in both the defau
 | Selected `fsync` failures | Mocked `fsyncSync()` errors with `EINVAL` and `ENOTSUP` are ignored and writes commit. A synthetic `EIO` object propagates with identity preserved, the prior target bytes stay, and the owned temporary file is removed. |
 | Single close and propagation | A mock closes the real descriptor and then throws one synthetic `EIO` object. That object propagates, the call count is one, no `cleanupError` property is attached, the prior target bytes stay and no temporary file remains. |
 
-The direct tests and real platform-configuration and settings caller checks use disposable directories. Deterministic patches to `crypto.randomUUID()` and `fs` open/sync/close builtins are restored and ESM exports resynchronized in cleanup. These tests do not assert POSIX mode bits on disk, unsupported-sync behavior on a real filesystem, destination symlink or hard-link policy, cleanup-error attachment after a failed unlink, parent-directory `fsync`, concurrent writers, disk-full, crash or power loss. They do not mount HTTP or the CLI, run the uninstaller or invoke a model; `lib/hooks-deny.js` is outside this suite and change.
+The direct tests and real platform-configuration and settings caller checks use disposable directories. Deterministic patches to `crypto.randomUUID()` and `fs` open/sync/close builtins are restored and ESM exports resynchronized in cleanup. These tests do not assert POSIX mode bits on disk, unsupported-sync behavior on a real filesystem, destination symlink or hard-link policy, cleanup-error attachment after a failed unlink, parent-directory `fsync`, concurrent writers, disk-full, crash or power loss. They do not mount HTTP or the CLI, run the uninstaller or invoke a model; `lib/hooks-deny.js` is outside this suite; its separate local writer is covered next.
+
+#### Exclusive hooks-deny settings staging — `test/hooks-deny-atomic-write.test.mjs`
+
+Round 37 registers eight top-level disposable-filesystem cases in both the default runner and the curated release-safety source list. They call the real `saveHookDenySettings()`, `loadHookDenySettings()` and `hookDenySettingsPath()` helpers directly; no live profile, HTTP route, CLI, tool registration or model is exercised.
+
+| Area | Assertion |
+|---|---|
+| Planted predictable file | With the clock fixed to the inherited timestamp, repeated saves replace the regular target, preserve a sentinel at the predictable legacy sibling, return the existing fields and reload with the saved boolean. |
+| Supported predictable-name symlink | Where file symlinks are supported, the legacy path remains a link to an external victim with unchanged bytes while a real save writes a regular settings file; unsupported creation records a diagnostic and skips only this case. |
+| Real rename obstruction | A target directory with a sentinel blocks rename. The native error keeps a string code; target directory and planted legacy file remain and only the owned randomized sibling is removed. |
+| Exclusive random open | A fixed predicted UUID exposes a preexisting collision sibling. `openSync()` is called once with that exact path, `wx` and mode `0600`, `EEXIST` propagates and target, legacy sentinel and collision bytes remain. |
+| Selected sync errors | `EINVAL` and `ENOTSUP` from `fsyncSync()` are ignored and saves commit. A synthetic `EIO` object propagates by identity, the previous target remains and the owned sibling is removed. |
+| Write failure cleanup | A synthetic `ENOSPC` object from `writeFileSync()` propagates by identity with no `cleanupError` and unchanged target; the owned sibling is removed. |
+| Primary error with cleanup failure | After a write `ENOSPC`, patched cleanup closes the real descriptor and throws a synthetic `EIO`. The write error stays primary, the non-enumerable `cleanupError` is that cleanup error, close is called once and the target remains with no owned temporary file. |
+| Single primary close failure | A patched close closes the real descriptor and throws a synthetic `EIO`. The same error propagates once, no `cleanupError` is attached, the previous target remains and cleanup removes the owned sibling without a second close. |
+
+All cases use disposable directories. Where clock, UUID, sync, open, write or close behavior is controlled, the builtin patches are restored and ESM exports resynchronized before temporary directories are removed. These tests do not assert on-disk POSIX modes, a real filesystem unsupported-sync error, destination symlink or hard-link policy, an injected cleanup-unlink failure, UUID-collision retry, parent-directory durability, real disk exhaustion, concurrent writers, crash or power loss. The lenient loader fallback remains unchanged and no end-to-end route or process test is added.
 
 ### Release-safety tests — `test/release-safety.test.mjs`
 
