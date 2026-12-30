@@ -258,6 +258,18 @@ Round 24 opens real `RedteamStore` profiles only on disposable temporary roots a
 
 The default test runner and curated release-safety list include this file. These cases do not inject a failed or concurrent manifest write, remove pre-existing prototype-named files, test OS-level file faults, or prove behavior of a packaged desktop profile. They establish direct helper and dispatcher behavior; the existing public-error HTTP suite covers mounted projection.
 
+#### Stage schema migration — `test/redteam-stage-migration.test.mjs`
+
+Round 25 opens real `RedteamStore` SQLite files only on disposable temporary roots. It injects legacy stage rows into closed temporary stores; no real profile is modified. Both legacy target titles and an unknown residue code are exercised, followed by reopening and checking the exact five default stage codes, restored names, and idempotent seeding.
+
+| Area | Assertion |
+|---|---|
+| Original legacy target title | A store with retired codes, a `target` row titled `靶标系统权限`, and `retired-unknown` residue migrates to exactly `recon`, `internet`, `boundary`, `internal`, `target`; target is restored as `engagement access`, and seeding the same engagement again reports zero inserted rows. |
+| Inherited localized title | The same migration test with `target system privileges` removes that exact legacy target title and all residue, restores all five current defaults, and reports no additional seeded rows on the next seed call. |
+| Customized canonical stages | A fresh store with a custom target name and goal plus customized recon name keeps those fields while an injected unknown residue row is removed; two close/reopen cycles preserve the same five stages and custom values. |
+
+The default runner and curated release-safety list include this suite. Tests close database handles before temporary-directory cleanup. They inject stored rows and success-path migrations only: they do not cover migration SQL failure, concurrent writers, real profile upgrades, evidence attachment operations, arbitrary database recovery, or packaged shell behavior.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
