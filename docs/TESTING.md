@@ -403,6 +403,20 @@ Round 34 uses disposable real `RedteamStore` databases and a separate raw SQLite
 
 These tests call the real store directly, with one dispatcher retry, against temporary on-disk SQLite databases and a raw connection for queries and trigger setup. They do not exercise `asset_fts`, mounted HTTP, the registered tool wrapper, nested caller transactions, concurrent processes, injected disk/OS faults or crash and power-loss recovery.
 
+#### Rules reset and recovery backups — `test/rules-reset.test.mjs`
+
+Round 35 uses disposable temporary profiles and direct calls to the real `lib/rules.js` helpers. Six top-level cases are registered in both the default test runner and the curated release-safety source list.
+
+| Area | Assertion |
+|---|---|
+| Regular backups | Valid backups for both instruction targets restore the exact original bytes in target order, consume both backups and clear state while leaving the separate rule library intact. |
+| No-backup behavior | Without a backup, an unmodified active rule file is removed with state; a modified target is retained and reported as skipped while state is cleared and the rule library remains. |
+| Non-regular backup preflight | A directory at the backup path is refused and leaves the active rule bytes, state bytes, directory backup and its sentinel untouched. When the first target has a valid backup and the second has a directory backup, refusal happens before the first target is restored or its backup consumed. |
+| Supported file links | Where the host supports file symlinks, a backup link to an external file is refused without changing the target, state or external contents, and a dangling backup link is refused without creating its missing destination. Unsupported-link codes record a diagnostic and return only that conditional case. |
+| Atomic-copy failure | With an original backup intact, replacing its target with a directory makes the copy helper fail. The reset rejects with the contextual restore message and an `Error` cause; directory sentinel, backup bytes and state bytes remain. The Windows run exercises the helper’s retry backoff. |
+
+These are direct-helper, disposable-filesystem tests. They do not mount HTTP or run the CLI or uninstaller end to end, inject a backup-unlink failure after a successful copy, force a later copy failure after an earlier target has already been restored, assert that every temporary path is absent after a fault, test hard-linked regular backups, or exercise concurrent relink/writer races or crash and power-loss recovery.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
