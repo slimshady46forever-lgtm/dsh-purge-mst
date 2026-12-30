@@ -246,6 +246,18 @@ Round 23 exercises the direct `RedteamStore` methods on disposable roots with re
 
 The default test runner and curated release-safety list include this file. Coverage establishes handled single-process failures only; it does not inject OS-level write/rename failures after replacement or prove crash, power-loss, cross-process, or external-filesystem safety.
 
+#### Role prompt state — `test/redteam-prompt-state.test.mjs`
+
+Round 24 opens real `RedteamStore` profiles only on disposable temporary roots and calls exported store methods and `dispatch()` directly. No HTTP socket, desktop client, live profile or concurrent writer is exercised. Prompt-directory snapshots include file names and bytes; malformed manifests are injected only into the temporary profile.
+
+| Area | Assertion |
+|---|---|
+| Role admission | Prototype/inherited names including `toString`, `constructor`, `__proto__`, `hasOwnProperty` and `valueOf`, array names, an empty or unknown role, a number, object and symbol are refused for save and supplied-role reset with the branded `unknown role` error. Both direct store and dispatcher checks leave every prompt-directory name and byte unchanged. |
+| Content type and normal lifecycle | Object, array, number and boolean content are refused with the branded string-only error and no file change. Saving Unicode custom text on `recon` and custom text on `internal` still works; individual roles and all six together reset to defaults, with canonical default entries restored in the manifest. The default table keeps the same six own roles. Omitted/null reset still restores all six, while omitted/null content stores an empty string and removes the role's default fingerprint. |
+| Manifest recovery | Malformed JSON and non-object/array/null manifests, plus foreign `__proto__`, `constructor`, `toString`, numeric and invalid-hash values, normalize without prototype pollution. A successful default refresh rewrites the canonical six-hash baseline; a direct write of a foreign-key object keeps only its valid own role hash. A customized recon prompt paired with an invalid fingerprint survives refresh byte-for-byte, remains available through listing, and is classified as user-authored rather than overwritten. |
+
+The default test runner and curated release-safety list include this file. These cases do not inject a failed or concurrent manifest write, remove pre-existing prototype-named files, test OS-level file faults, or prove behavior of a packaged desktop profile. They establish direct helper and dispatcher behavior; the existing public-error HTTP suite covers mounted projection.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
