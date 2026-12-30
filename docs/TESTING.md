@@ -465,6 +465,23 @@ Round 40 registers six top-level disposable-filesystem cases in both the default
 
 All cases use disposable directories and real helper calls. These tests assert the fixed path-free message, an Error cause and no owned staged sibling on each refusal; they do not assert exact native cause codes, mount HTTP, exercise the CLI, tools or a live profile, test a BOM or unknown-key payload semantics, inspect ancestor or hard links, pin descriptors, validate concurrent writers or relinking, enforce POSIX mode bits, or exercise real disk-full, crash or power-loss recovery. Early parent creation and the existing exclusive staging helper's propagation and cleanup remain covered only by the listed direct cases.
 
+#### Anchor override boundaries — `test/anchors-overrides-state.test.mjs`
+
+Round 41 registers fourteen top-level disposable-directory cases in both the default runner and curated release-safety list. They call the real `readOverrides()`, `writeOverride()`, `clearOverride()` and `applyOverrides()` helpers directly; no CLI process, HTTP mount (none exists), tool registration, model or live profile is exercised.
+
+| Area | Assertion |
+|---|---|
+| Healthy persistence | An absent leaf accepts a first write and canonical two-space JSON; sparse writes, partial and full clears, no-op clears of an absent patch key, legacy entries without timestamps, runtime replacement and returned map shapes remain compatible. |
+| Invalid lenient reads | Malformed, array, wrong-shaped, missing/invalid-pattern and reserved-key documents return `{}` from runtime reads without throwing. |
+| Strict state refusal | Writes and clears both refuse malformed, trailing-garbage, wrong-shaped and reserved-key documents with the exact path-free fixed message and native `cause`. Original bytes and unrelated siblings survive and no owned stage remains. |
+| Argument and runtime safety | Reserved patch/index ids, invalid patterns and own reserved `extra` keys throw before changing the valid file. `applyOverrides()` ignores inherited maps, reserved ids/indices and malformed entries while applying safe own patterns. |
+| Non-regular and linked leaves | Directory sentinel contents remain intact. Where supported, a live link's external private target and a dangling link's absent target remain untouched while both helpers refuse and runtime reads return `{}`. Unsupported link creation records a diagnostic and skips only that fixture. |
+| Read fault and blocking parent | An injected `fs.readFileSync()` `EIO` for the target makes strict writes/clears throw the fixed error with that same cause while original valid bytes remain. A regular file blocking parent creation preserves its bytes and yields the same fixed error. |
+| Exclusive staging and sync | A predicted UUID collision is opened as `[path, "wx", 0o600]`, throws `EEXIST` and preserves target plus planted collision. Patched `fsyncSync()` ignores `EINVAL` and `ENOTSUP`, while one `EIO` object propagates by identity with old bytes retained and no temporary file. |
+| Rename and cleanup faults | A patched rename throws one exact error; its randomized source matches the UUID sibling pattern, only that owned stage is removed, and old bytes remain. A patched write failure with a close cleanup failure preserves the write error and non-enumerable first `cleanupError`, closing once. A synthetic close failure after the one real close propagates once without retry, spurious `cleanupError`, or target replacement. |
+
+Every case uses disposable directories; builtin patches are restored and ESM exports resynchronized before cleanup. These direct checks do not assert POSIX mode enforcement, real filesystem unsupported-sync behavior, nested reserved keys in arbitrary extra fields, CLI output/exit codes, mounted HTTP, live profiles, hard links, higher ancestors, TOCTOU relinking, locks, real disk exhaustion or crash/power-loss recovery. The read-failure and close-failure mocks wrap real behavior only for the targeted path or descriptor; no real kernel fault is simulated beyond the returned native code.
+
 #### Nuclei template index boundaries — `test/redteam-nuclei-index.test.mjs`
 
 Round 38 registers seven top-level disposable-store cases in both the default runner and the curated release-safety source list. They call the real `RedteamStore` helpers and template dispatch directly; no HTTP route, CLI, tool registration, model or live profile is exercised.
