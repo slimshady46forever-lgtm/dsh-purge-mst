@@ -346,6 +346,21 @@ Round 29 opens real `RedteamStore` SQLite profiles only on disposable temporary 
 
 The default runner and curated release-safety list include this suite. Cleanup closes SQLite and removes temporary roots. These are direct store tests: no HTTP route, desktop client, live profile, external concurrent writer, `SIGKILL`/power-loss simulation or disk-full fault is exercised. Seeding does not wrap missing-point insertion or metadata sync in the purge transaction; an archive file can legitimately remain after SQL rollback, and cleanup errors are not exposed through scored-list summaries.
 
+#### Offense Kit payload library state — `test/offense-payloads-state.test.mjs`
+
+Round 31 calls the actual filesystem-backed payload helpers with disposable `DSH_HOME` trees and registers the real offense payload tools against a fake registrar. Six top-level cases (23 tests including subtests) cover the files beneath the local temporary directory only. The file-link and directory-junction cases run where the host supports their creation and otherwise emit a diagnostic and return early.
+
+| Area | Assertion |
+|---|---|
+| Absent library and valid edits | The fixture confirms `library.json` is absent before loading; the source's empty-store path does not create it. Saving a custom entry and built-in override, hiding a built-in and deleting a custom entry round-trip through reload. Hiding removes the override key, the custom entry is absent after deletion, and timestamps/defaults remain usable. |
+| Invalid documents and file type | Sixteen separate fixtures cover malformed JSON, non-object roots, wrong-shaped `overrides`/`custom`/`hidden` and reserved override keys. Load, list, save and delete throw the same fixed error without changing library or sibling bytes or adding temporary files. A directory at the library path is refused by all four helpers and remains intact. |
+| Legacy defaults and reload | A valid document with only a custom row and an unknown top-level field supplies empty missing defaults. Deleting a missing ID changes no custom/hidden content, and a later custom update preserves `created_at` and reloads with one library file and no temporary sibling. |
+| Supported file link | A file symlink at `library.json` to an outside valid document is refused by load/list/save/delete; the error omits the root path, the external bytes and link remain unchanged, and no temporary file appears. This branch is conditional on link support. |
+| Supported directory link | A directory junction on Windows or directory symlink elsewhere replaces `payloads` and points at an outside directory. All four helpers fail with fixed text and no root path, the external library bytes and sole entry remain unchanged, and the link is still present. This branch is conditional on link support. |
+| Tool wrapper and manual recovery | With truncated JSON, `offense_payload_list`, `offense_payload_get`, `offense_payload_save` and `offense_payload_delete` return parsed JSON `ok:false`, the exact state message and `error_kind:"failed"`, omit the payload directory and leave bytes unchanged. After replacing the fixture with a valid empty library, save and list succeed through the wrapper without leftover temporary files. |
+
+The suite is registered in both the default and curated release-safety runs. It does not inject failures after exclusive staging, assert actual mode bits or `fsync` behavior, test hard links, ancestor links or file-size limits, validate all nested row semantics, or exercise concurrent writers/link swaps, process crashes, a live profile, desktop shell or model. Tool calls in the wrapper case are direct fixture calls, not executed payloads.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
