@@ -231,6 +231,21 @@ Round 22 mounts the real default workbench handler on loopback with a temporary 
 
 The default suite and curated release-safety source list include this file and `lib/redteam/ui.js`. The cases establish the injected-dependency API contract only. They do not launch the inherited update implementation, install a package, contact npm/GitHub, or prove behavior of the packaged desktop shell. The prebuilt client code is unchanged; its response handling is inspected as compatible, not browser-tested here.
 
+#### POC knowledge persistence — `test/redteam-poc-persistence.test.mjs`
+
+Round 23 exercises the direct `RedteamStore` methods on disposable roots with real SQLite files. Tests close their database handles before removing temporary directories and never mount a live profile. A deliberately malformed existing `poc_fts` table supplies a deterministic reindex error; this is fault injection for rollback logic, not a real corruption survey or an operating-system fault simulator.
+
+| Area | Assertion |
+|---|---|
+| Portable filenames | Dot/dot-dot, nested paths, colon/ADS-like suffixes, forbidden characters, controls/C1, trailing dot/space, reserved device names with or without extensions, and 256-character names throw the branded fixed validation error before creating a POC directory or body. Ordinary double dots inside a name, `CONSOLE.txt`, multi-digit device-like names, and Unicode names still save and read back. |
+| Search union and fallback | Removing one row from `poc_fts` leaves it discoverable by its content substring; a row returned by both sources appears once; dropping the optional table leaves reads working through `LIKE`. |
+| Insert rollback | A malformed existing index makes save throw a native index error; no POC row is stored, the destination body is absent, and no hidden staging file remains. |
+| Update rollback | After rewriting body content fails at reindex, the title, timestamp and content in SQLite still equal the pre-update row, the old body bytes are intact, and hidden staging files are gone. |
+| Delete rollback and optional absence | A damaged existing index aborts deletion and keeps both row and body. With the optional table dropped, deletion removes the row and directory without a missing-index exception. |
+| Missing index and inherited path | Dropping `poc_fts` still permits a later body rewrite. An injected legacy stream-like stored path permits a metadata-only title update, but a new content write throws the fixed validation error and leaves the old body unaffected. |
+
+The default test runner and curated release-safety list include this file. Coverage establishes handled single-process failures only; it does not inject OS-level write/rename failures after replacement or prove crash, power-loss, cross-process, or external-filesystem safety.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |

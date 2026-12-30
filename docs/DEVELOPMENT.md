@@ -89,6 +89,8 @@ Only those helpers are evaluated, not the surrounding modules. Real temporary-di
 
 For the Round 22 version-panel boundary, `test/redteam-update-http.test.mjs` mounts the real authenticated handler on loopback and supplies only the explicit `updateDeps` test seam. Its registry and GitHub functions are local stubs, and `updateApply` cases use throwing traps to prove those dependencies are never invoked. No real package manager, installer, network lookup, or process restart is exercised by this suite.
 
+For the Round 23 knowledge-persistence boundary, `test/redteam-poc-persistence.test.mjs` opens real `RedteamStore` instances only on disposable temporary roots and closes every SQLite handle before cleanup. It covers filename rejection before directory/body creation, accepted ordinary dot/Unicode/device-like names such as `CONSOLE.txt`, stale and absent optional indexes, forced errors from a deliberately malformed existing index during save/update/delete, restoration of old bytes and metadata, and metadata-only handling of a legacy unsafe stored path. The malformed-index cases replace only a temporary test database's optional table; no real knowledge base, network service, process manager, or package-manager updater is touched. The suite is included in both the default runner and the curated release-safety source list.
+
 ## Live-host testing
 
 A live test requires a separate, deliberate runbook:
