@@ -574,6 +574,40 @@ test("malformed JSON stays a fixed 400 across body-reading routes and invalid ma
   assert.match(source, /sendRouteFailure\(response, "skills", "skills_request_failed", e\)/);
 });
 
+test("mounted skills import returns a fixed server failure for an invalid folder name and accepts a portable tree", async (t) => {
+  const routes = mountPluginRoutes(t);
+  const request = await withServer(t, (incoming, response) => {
+    const route = routes.get(String(incoming.url).split("?", 1)[0]);
+    if (!route) { response.writeHead(404); response.end(); return; }
+    return route(incoming, response);
+  });
+  const valid = "---\nname: round20-http-tree\ndescription: mounted folder import sentinel\n---\nROUND20_HTTP_BODY\n";
+  const rejected = await request("/dsh-purge/skills", JSON.stringify({
+    op: "import",
+    files: [{ path: "./SKILL.md", content: valid }, { path: "a*b.md", content: "ROUND20_PRIVATE_BODY" }],
+  }));
+  assert.equal(rejected.status, 500, rejected.raw);
+  assert.deepEqual(rejected.json, {
+    ok: false,
+    code: "skills_request_failed",
+    error: "The skills request did not finish. Check local diagnostics before retrying.",
+  });
+  assert.doesNotMatch(rejected.raw, /ROUND20_PRIVATE_BODY|dshp-skill|ENOENT|a\*b\.md|Invalid folder path|\/skills(?:\/|\\)/i);
+
+  const before = await request("/dsh-purge/skills", JSON.stringify({ op: "status" }));
+  assert.equal(before.status, 200, before.raw);
+  assert.deepEqual(before.json.skills.filter((item) => item.id === "round20-http-tree"), []);
+
+  const accepted = await request("/dsh-purge/skills", JSON.stringify({
+    op: "import",
+    files: [{ path: "./SKILL.md", content: valid }, { path: "notes..v2.md", content: "ROUND20_PORTABLE_NOTE" }],
+  }));
+  assert.equal(accepted.status, 200, accepted.raw);
+  assert.equal(accepted.json.ok, true);
+  assert.equal(accepted.json.imported.length, 1);
+  assert.equal(accepted.json.imported[0].id, "round20-http-tree");
+});
+
 test("the outer community handler returns fixed input failures without a ReferenceError", async (t) => {
   const routes = mountCommunityRoute(t);
   const request = await withServer(t, (incoming, response) => {

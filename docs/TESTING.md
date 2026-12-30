@@ -205,6 +205,19 @@ The mounted cases use the real default red-team handler with its filesystem fall
 
 The default `npm test` script includes the new direct-import test, and the curated release-safety list includes `lib/skills.js` alongside the reviewed docs and source. These tests do not exercise a host-owned skill reader, a mounted HTTP direct-path import alias, concurrent rename/link swaps, or a packaged desktop profile.
 
+#### Folder-tree skill import staging — `test/skills-import-guard.test.mjs`
+
+Round 20 adds direct production `importFileTree()` cases against temporary homes and filesystem trees, plus a real loopback check in the host-write suite. These use temporary state and do not change a live profile.
+
+| Area | Assertion |
+|---|---|
+| Valid canonical names and content | A mixed tree with `./SKILL.md`, `notes..v2.md`, `./refs/guide.md`, a backslash-separated Unicode text asset, a dotfile, an empty text asset, and a non-empty base64 binary asset (`[0,1,2,255]`) imports into the temporary home. Installed text and Unicode content and binary bytes round-trip; interior double dots are not treated as traversal. |
+| Preflight name failures | Traversal, rooted/absolute and drive paths, ADS colons, reserved device names, trailing dots or spaces, controls, Windows-illegal characters (angle brackets, double quote, vertical bar, question mark, asterisk), empty names and dot-only segments return plain fixed `Invalid folder path` without exposing the host temporary root. A valid first entry followed by a wildcard-invalid one leaves no installed tree. |
+| Canonical and directory collisions | Duplicate slash/backslash and leading `./` spellings, plus file-before-directory and directory-before-file conflicts, return fixed `Invalid folder path` before staging. A pre-installed sentinel skill remains byte-for-byte unchanged and the colliding tree is not installed. |
+| Case-insensitive filesystem aliases | On a filesystem where `.case-probe` and `.CASE-PROBE` name the same file, a pre-installed skill survives attempts with `SKILL.md` plus `skill.md`, and with a `refs` file plus `REFS/child.md`. Exclusive staging writes map the collision to fixed `Invalid folder path`; this test reports a skip on a case-sensitive host. |
+
+The default test runner includes this suite, and the curated release-safety list includes its source and `lib/skills.js`. The mounted regression in `test/host-write-guard.test.mjs` sends a tree containing a valid first entry and a wildcard-invalid later entry to the real main-plugin `/dsh-purge/skills` handler: it receives fixed HTTP `500` `skills_request_failed` with no raw path, direct message or private marker, and a status request confirms the first entry was not installed. A subsequent portable tree imports with HTTP `200`. Direct cases cover plain `importFileTree()` errors; HTTP cases cover the outer projection separately. These tests do not exercise a host-owned skill reader, direct-path alias through HTTP, concurrent rename/link swaps, all filesystems, injected native I/O failures or a packaged desktop profile.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
