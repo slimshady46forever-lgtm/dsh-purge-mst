@@ -450,6 +450,22 @@ Round 37 registers eight top-level disposable-filesystem cases in both the defau
 
 All cases use disposable directories. Where clock, UUID, sync, open, write or close behavior is controlled, the builtin patches are restored and ESM exports resynchronized before temporary directories are removed. These tests do not assert on-disk POSIX modes, a real filesystem unsupported-sync error, destination symlink or hard-link policy, an injected cleanup-unlink failure, UUID-collision retry, parent-directory durability, real disk exhaustion, concurrent writers, crash or power loss. The lenient loader fallback remains unchanged and no end-to-end route or process test is added.
 
+#### Nuclei template index boundaries — `test/redteam-nuclei-index.test.mjs`
+
+Round 38 registers seven top-level disposable-store cases in both the default runner and the curated release-safety source list. They call the real `RedteamStore` helpers and template dispatch directly; no HTTP route, CLI, tool registration, model or live profile is exercised.
+
+| Area | Assertion |
+|---|---|
+| Regular discovery and cache | Real YAML and a nested `.yml` template are indexed while a non-YAML note is ignored; statistics and search results keep their shapes and a regular optional cache is written without a leftover temporary file. |
+| Linked and dangling templates | Where supported file links can be created, a linked YAML template and a dangling YAML link are omitted from statistics, search and cache output; the external target is untouched and the absent target is not created. |
+| Fresh linked cache | A linked cache pointing at fresh poisoned metadata is not read: search and statistics contain only the real regular template and the external sentinel and link remain unchanged. |
+| Stale linked cache | A stale external cache target stays byte-for-byte unchanged and keeps its link while the store recomputes the index in memory from the real template without writing over the linked cache path. |
+| Dangling cache link | A cache path that is a symlink to an absent target is ignored and its external target is not created; retrieval still returns the regular template and the cache link remains. |
+| Linked `pocs/` directory | A supported symlink or Windows junction for `pocs/` containing a fresh poisoned external cache is neither read nor written through; retrieval excludes the poison, the external cache bytes stay unchanged and the directory link remains. |
+| Non-regular cache path | A directory at the cache path with a sentinel is tolerated: statistics and search still succeed, the directory and sentinel remain, and no staged cache temporary file is left in `pocs/`. |
+
+The direct suite covers only the optional nuclei index and uses disposable directories. Supported file symlinks and the Windows directory junction run on this host; if file-link creation is unsupported, the test records a diagnostic and skips only that setup. Tests do not cover a configured linked template root or a nested linked subdirectory, hard links, higher ancestor links, descriptor pinning or concurrent relink/writer races, file-count/size/traversal bounds, element-shape validation beyond the existing cache check, injected native cache failures, other `pocs/` or `knowledge.db` writers, mount HTTP, CLI, tools, models, disk exhaustion, crash or power loss.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
