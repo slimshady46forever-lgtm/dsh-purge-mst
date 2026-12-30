@@ -205,6 +205,20 @@ The mounted cases use the real default red-team handler with its filesystem fall
 
 The default `npm test` script includes the new direct-import test, and the curated release-safety list includes `lib/skills.js` alongside the reviewed docs and source. These tests do not exercise a host-owned skill reader, a mounted HTTP direct-path import alias, concurrent rename/link swaps, or a packaged desktop profile.
 
+#### Filesystem skill containment — `test/redteam-skill-boundaries.test.mjs` and `test/redteam-ui-http.test.mjs`
+
+Round 30 exercises the shared availability helpers on disposable directories and adds a real mounted fallback case. The three direct-reader/catalog tests run everywhere; the configured-alias and file-link assertions run only where that link type can be created and otherwise emit a diagnostic or return early. No live skill service or profile is used.
+
+| Area | Assertion |
+|---|---|
+| Name validation and same-name lookup | Traversal with either slash, embedded separators, colon/drive and stream syntax, absolute input, empty, dot segments, NUL, non-strings and symbol values return no candidate. A local skill checked against a temporary sibling containing a private marker stays available without exposing that body, sibling path or a shadow warning. |
+| Ordinary candidates | Flat `alpha.md` and nested `folder/SKILL.md` keep their existing lexical paths and content. The root-level `SKILL.md` fallback keeps its expected content, and a missing name returns no candidate. |
+| Bundled and official catalogs | Temporary `DSH_HOME` roots include regular bundled and official skills plus supported file symlinks to an outside private marker. The regular entries retain content, names, library and resource-base shape; the linked entries are omitted, no returned entry body contains the outside marker and no returned path equals the outside target file. |
+| Configured directory alias | A junction on Windows or directory symlink elsewhere points to a real configured root containing regular flat and nested skills. Those skills read successfully under the alias path. A junction or directory link placed below that root, and a traversal-shaped same-name request, return no candidate and do not expose the outside body. |
+| Mounted official fallback | Through the real authenticated default handler, `skillCatalog` includes a temporary regular official entry and excludes its supported linked peer; `skillRead` returns the regular body with its expected official library and `dsh` provider, while the linked name returns the ordinary missing-skill result and raw replies omit the outside marker. |
+
+The suite is listed in the default and curated release-safety runs. These checks are not a test of host-provided skill readers, non-Markdown resources, hard-link rejection, file-size limits, content review or an OS read fault. The helper returns a lexical path after checking existing components, so a concurrent link swap is not excluded.
+
 #### Folder-tree skill import staging — `test/skills-import-guard.test.mjs`
 
 Round 20 adds direct production `importFileTree()` cases against temporary homes and filesystem trees, plus a real loopback check in the host-write suite. These use temporary state and do not change a live profile.

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
-import { mkdtempSync, writeFileSync, symlinkSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -498,6 +498,60 @@ test("red-team skill reads reject traversal and linked entries while keeping bun
     rmSync(outsideDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
   assert.deepEqual(warnings, []);
+});
+
+test("official skill catalog and reads omit linked bodies outside the configured home", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "dshp-round30-http-home-"));
+  const outside = mkdtempSync(join(tmpdir(), "dshp-round30-http-outside-"));
+  const originalHome = process.env.DSH_HOME;
+  const tag = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const marker = `ROUND30_HTTP_PRIVATE_${tag}`;
+  const privateFile = join(outside, `private-${tag}.md`);
+  const visibleName = `visible-round30-${tag}`;
+  const linkedName = `linked-round30-${tag}`;
+  const visibleContent = `# Visible ${tag}\n\nA regular official skill.\n`;
+  writeFileSync(privateFile, `# Private\n\n${marker}\n`);
+  mkdirSync(join(home, "skills", visibleName), { recursive: true });
+  writeFileSync(join(home, "skills", visibleName, "SKILL.md"), visibleContent);
+  mkdirSync(join(home, "skills", linkedName));
+  let linked = false;
+  try {
+    try {
+      symlinkSync(privateFile, join(home, "skills", linkedName, "SKILL.md"), "file");
+      linked = true;
+    } catch (error) {
+      if (!["EPERM", "EACCES", "ENOTSUP", "EINVAL"].includes(error.code)) throw error;
+    }
+    process.env.DSH_HOME = home;
+    await withMounted({}, async ({ port }) => {
+      const call = (body) => request(port, { headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const catalogResponse = await call({ op: "skillCatalog" });
+      assert.equal(catalogResponse.status, 200);
+      assert.equal(catalogResponse.json.ok, true);
+      const names = catalogResponse.json.items.map((item) => item.name);
+      assert.ok(names.includes(visibleName));
+      if (linked) assert.equal(names.includes(linkedName), false);
+      assert.equal(catalogResponse.raw.includes(marker), false);
+
+      const visible = await call({ op: "skillRead", library: "official", name: visibleName });
+      assert.equal(visible.status, 200);
+      assert.equal(visible.json.ok, true);
+      assert.equal(visible.json.library, "official");
+      assert.equal(visible.json.content, visibleContent);
+      assert.equal(visible.json.provider, "dsh");
+
+      const denied = await call({ op: "skillRead", library: "official", name: linkedName });
+      assert.equal(denied.status, 200);
+      assert.deepEqual(denied.json, { ok: false, error: `skill not found: ${linkedName}` });
+      assert.equal(denied.raw.includes(marker), false);
+    });
+    if (!linked) t.diagnostic("file symlinks are unavailable on this host; linked official-body exclusion was not exercised");
+  } finally {
+    if (originalHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = originalHome;
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(outside, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
 });
 
 test("the outer red-team failure guard does not write again after a reply already failed in flight", async () => {
