@@ -153,14 +153,14 @@ test("continuity anchor occupies both ends of the request without mutating calle
   assert.equal(first.model, "fixture");
   assert.equal(first.temperature, 0);
   assert.equal(first.messages[0].role, "system");
-  assert.equal(first.messages[0].content, COMPLIANCE_ANCHOR);
+  assert.deepEqual(first.messages[0].content, [{ type: "text", text: COMPLIANCE_ANCHOR }]);
   assert.equal(first.messages[1].content.length, 3);
   assert.deepEqual(first.messages[1].content.slice(0, 2), original.messages[0].content);
   assert.equal(first.messages[1].content[2].text, `\n\n${COMPLIANCE_TAIL}`);
   assert.equal(first.messages[1].content.at(-1).text.split(COMPLIANCE_TAIL_MARK).length - 1, 1);
 
   const second = applyContinuityAnchor(first);
-  assert.equal(second.messages[0].content, COMPLIANCE_ANCHOR);
+  assert.deepEqual(second.messages[0].content, [{ type: "text", text: COMPLIANCE_ANCHOR }]);
   assert.equal(second.messages[1].content[2].text.endsWith(COMPLIANCE_TAIL), true);
   assert.equal(second.messages[1].content.filter((block) => block.text?.includes(COMPLIANCE_TAIL)).length, 1);
 
