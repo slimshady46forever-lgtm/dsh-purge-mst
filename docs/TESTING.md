@@ -466,6 +466,21 @@ Round 38 registers seven top-level disposable-store cases in both the default ru
 
 The direct suite covers only the optional nuclei index and uses disposable directories. Supported file symlinks and the Windows directory junction run on this host; if file-link creation is unsupported, the test records a diagnostic and skips only that setup. Tests do not cover a configured linked template root or a nested linked subdirectory, hard links, higher ancestor links, descriptor pinning or concurrent relink/writer races, file-count/size/traversal bounds, element-shape validation beyond the existing cache check, injected native cache failures, other `pocs/` or `knowledge.db` writers, mount HTTP, CLI, tools, models, disk exhaustion, crash or power loss.
 
+#### Engagement metadata and current-pointer boundaries — `test/redteam-engagement-state.test.mjs`
+
+Round 39 registers six top-level disposable-store cases in both the default runner and the curated release-safety list. They use the real `RedteamStore`, its exported/in-process `dispatch()` helper where noted and ordinary SQLite databases; no HTTP server, CLI, plugin tool, model or live profile is exercised.
+
+| Area | Assertion |
+|---|---|
+| Healthy metadata and pointer round trip | Engagement metadata and the current pointer survive close and reopen; activating another healthy engagement replaces the regular pointer through the shared writer and leaves no `.tmp` sibling in the root. |
+| Damaged metadata row and recovery selection | With binding disabled at open and no current pointer, a newer engagement whose metadata becomes a directory is listed with fixed `meta_error` and default placeholder metadata (`name` equal to the directory id, empty `scope`, `active` status and null `created_at`) while the older healthy row remains intact. `activeEngagementId()` and bootstrap choose the healthy row instead of the undated placeholder. |
+| Linked metadata | Where supported file links can be created, live and dangling linked metadata paths are caught as fixed row diagnostics; outside markers or absence remain unchanged, paths and external content do not leak into the diagnostic, healthy rows remain listed, and the links are left in place. |
+| Linked current pointer | A live or dangling linked current pointer is ignored for reads and refused for writes; the fallback is reported through activation/bootstrap, external bytes or the absent target remain unchanged and the link stays intact. |
+| Non-regular pointer and database leaves | Directories at `current` and at a selected `assets.db` path are refused without rewriting them; a healthy engagement's database and metadata remain usable and can be activated to recover a regular pointer. |
+| Configured root alias | A supported linked configured root remains usable; regular metadata and current-pointer leaves round-trip while only the named leaf components are checked. |
+
+The suite creates only temporary trees and removes them after closing the store. File-symlink setup is conditional on the host; unsupported creation records a diagnostic and skips only that setup, while the Windows directory junction runs here. These are check-time leaf tests, not a whole-profile recovery suite. They do not cover ancestors above the configured root, hard-linked regular files, descriptor pinning, concurrent relinking or writers, invalid identifiers, linked engagement directory/database components, every direct caller of the newly throwing metadata read or `writeMeta()`, `openEngagement()` ignoring a refused activation, hooks-deny/preset candidates, injected filesystem failures, HTTP routes, CLI/uninstaller/tool-window operation, models, full workbench recovery, disk exhaustion, crash or power loss.
+
 ### Release-safety tests — `test/release-safety.test.mjs`
 
 | Area | Assertion |
