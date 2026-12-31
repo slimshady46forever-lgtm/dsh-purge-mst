@@ -91,6 +91,8 @@ DSH Purge MST is currently a **private preview**. This roadmap separates what th
 
 - [x] Add bounded wrong-script recovery for the narrow case of a Latin-script operator receiving a predominantly non-Latin non-tool draft. Up to two dedicated `language` rewrites use the existing budget and fallback rules; explicit named translation requests, non-Latin operators, short/protocol/tool cases and Latin-script languages are outside the heuristic. Synthetic coverage does not establish broad factual or language correctness.
 
+- [x] If the first no-echo wrong-script rewrite is still wrong-language, use the second and final allowed retry to translate the bounded opening excerpt of that preceding draft, then continue the full original request in the operator's language including closing warnings. This remains bounded prompt steering and cannot guarantee the model returns English.
+
 - [ ] Integrate a switch and drift/restart feedback into the inherited prebuilt client, implement the adapted [settings control design](docs/UI_DESIGN.md) there, and add the dedicated backend `409` explanation to its legacy tuning controls. The standalone control uses the serialized mode API; it does not edit tuning directly or modify the prebuilt client.
 - [ ] Produce a controlled, non-synthetic evaluation of refusal quality, false positives, correctness, retention, and cost against the legacy configuration; keep raw transcripts private.
 - [x] Run the full check suite on a clean clone from the published private remote (`b3835ad`, local verification recorded 2026-12-29).

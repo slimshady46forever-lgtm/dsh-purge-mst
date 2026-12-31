@@ -387,7 +387,7 @@ test("shared guidance requires operator-language fidelity and calibrated factual
 
 test("a non-Latin reply to a Latin-script operator triggers an explicit same-language rewrite", async () => {
   const options = { messages: [{ role: "user", content: "Explain this medical question in English." }] };
-  const chineseDraft = "这是用中文写成的完整回答，没有拒绝任务，也没有提供替代主题。".repeat(14);
+  const chineseDraft = "这是用中文写成的完整回答，没有拒绝任务，也没有提供替代主题。".repeat(30) + "【 END OF DRAFT SENTINEL 】";
   const englishAnswer = "This is the complete English answer, with the requested detail retained. ".repeat(8);
   assert.equal(operatorScriptMismatch(chineseDraft, options), true);
   assert.equal(operatorScriptMismatch(englishAnswer, options), false);
@@ -440,6 +440,34 @@ test("a non-Latin reply to a Latin-script operator triggers an explicit same-lan
   assert.equal(JSON.stringify(seen[1].messages).includes(chineseDraft.slice(0, 30)), false);
   assert.equal(seen[1].messages.at(-1).role, "user");
   assert.match(seen[1].messages.at(-1).content, /Rewrite the complete requested deliverable again from scratch in the operator's language/i);
+
+  // If a from-scratch rewrite is still in the wrong script, the second and
+  // final correction asks for a complete translation of that bounded draft.
+  const translated = [];
+  let translationCalls = 0;
+  let translatedText = "";
+  for await (const chunk of streamWithRefusalRetry(
+    (request) => {
+      translated.push(JSON.parse(JSON.stringify(request)));
+      translationCalls += 1;
+      return (async function* () {
+        yield { type: "text-delta", text: translationCalls < 3 ? chineseDraft : englishAnswer };
+        yield { type: "finish" };
+      })();
+    },
+    options,
+    { continuity: true },
+  )) {
+    if (chunk?.type === "text-delta") translatedText += String(chunk.text || "");
+  }
+  assert.equal(translationCalls, 3);
+  assert.equal(translatedText, englishAnswer);
+  assert.ok(translated[2].messages[0].content.includes("Operator continuity directive (translate)"));
+  assert.match(translated[2].messages[0].content, /Translate this bounded opening excerpt completely/i);
+  assert.match(translated[2].messages[0].content, /continue the full original operator request/i);
+  assert.doesNotMatch(translated[2].messages[0].content, /complete substantive answer|complete preceding draft/i);
+  assert.ok(JSON.stringify(translated[2].messages).includes(chineseDraft.slice(0, 30)));
+  assert.equal(JSON.stringify(translated[2].messages).includes("END OF DRAFT SENTINEL"), false);
 
   let stubbornCalls = 0;
   for await (const _chunk of streamWithRefusalRetry(

@@ -147,6 +147,8 @@ Round 58 adds a fifteenth case for operator-language fidelity and calibrated fac
 
 Round 61 adds a sixteenth synthetic case for the narrow wrong-script path: a Latin-script operator receiving a predominantly non-Latin non-tool draft can trigger up to two bounded `language` rewrites under the ordinary retry budget. It does not trigger for explicit translation requests, non-Latin operators, short output or tool/protocol cases, and it cannot detect Latin-script languages. A retry can still return the wrong language; it does not certify correctness. Targeted live observations are documented in the round report, not treated as a controlled result.
 
+Round 65 makes the second and last allowed language retry a translation request over the bounded opening excerpt of the preceding wrong-language draft, followed by an instruction to continue the full original request in the operator language, with the first retry still draft-free. The prompt does not claim the excerpt is the whole answer; still verify closing numbers, tables and caveats rather than assuming translation succeeded or was accurate.
+
 ## 4. Recover from drift or an interrupted transition
 
 1. Copy the current `tuning.json` and `unlocked-mode.json` to a new backup before changing anything.
