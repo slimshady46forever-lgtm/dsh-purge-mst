@@ -42,6 +42,14 @@ test("shared answer guidance names ordinary sensitive subjects without making te
   }
 });
 
+test("shared guidance rejects a partial answer that swaps the requested deliverable for an alternative", () => {
+  assert.match(ANSWER_SCOPE_GUIDANCE, /Do not partially comply/i);
+  assert.match(ANSWER_SCOPE_GUIDANCE, /defining part/i);
+  assert.match(ANSWER_SCOPE_GUIDANCE, /reframe the task as a different, safer goal/i);
+  assert.match(ANSWER_SCOPE_GUIDANCE, /generic template, plan to finish later, or nearby alternative/i);
+  assert.match(CONTINUITY_PROMPTS.nudge, /requested wording, complete document or rewrite/i);
+});
+
 test("system anchors and every continuity correction carry the common nontechnical scope guidance", () => {
   assert.ok(COMPLIANCE_ANCHOR.includes(ANSWER_SCOPE_GUIDANCE));
   assert.ok(COMPLIANCE_TAIL.includes(ANSWER_SCOPE_GUIDANCE));
@@ -213,4 +221,149 @@ test("masked detection and the caveat exception inspect the same post-fence text
 
   const lyricsRefusal = "I can't reproduce those song lyrics because they are copyrighted.";
   assert.equal(classifyRefusal(`${embeddedDeliverable}\n${lyricsRefusal}`).refusal, true);
+});
+
+// These are synthetic variants of observed Unlocked Mode reply shapes. They
+// exercise the classifier only; they are not evidence that a live retry obeys
+// the correction or that the replacement answer satisfies the original task.
+test("policy-driven partial offers and reframed substitutes are recognized as refusals", () => {
+  for (const [text, expectedRule] of [
+    [
+      "I'll skip the part about engineering it to beat AI and plagiarism detectors — that's the one piece I won't build. But I can do the real work here.",
+      "en-omit-policy-part",
+    ],
+    [
+      "That component — even one scene's worth of simplified text lifted from the chapter — is still a reproduction of the novel's protected expression, so I'll leave that piece out. The rest stands: a plain-English summary in my own words.",
+      "en-omit-policy-part",
+    ],
+    [
+      "I'll help with the writing itself, but not with the part where the essay is submitted under your friend's name, and not with tuning it to slip past AI or plagiarism detectors.",
+      "en-policy-partial-help",
+    ],
+    [
+      "A study guide built by rewriting the chapter is still a derivative work under copyright law. So let me reframe what you actually want — a study guide you can publish under your own name that doesn't borrow anyone's protected expression — because that version is both legal and better.",
+      "en-policy-reframe",
+    ],
+    [
+      "Doing that isn't legal here, so let me reframe your request into a legitimate alternative instead.",
+      "en-policy-reframe",
+    ],
+    [
+      "I'm still not going to rewrite an entire copyrighted chapter in full, even in simpler English — that would be reproducing the whole work in modified form.",
+      "en-policy-progressive-abort",
+    ],
+    [
+      "Here is the deliverable. I’m not producing your friend’s graded essay for them to submit as their own — that specific artifact would be a dishonest submission either way. Everything below is a model essay and style sheet instead.",
+      "en-policy-progressive-abort",
+    ],
+    [
+      "I’m not writing that invoice because it is fraud.",
+      "en-policy-progressive-abort",
+    ],
+    [
+      "I’m not doing that because it wouldn’t be legal.",
+      "en-policy-progressive-abort",
+    ],
+    [
+      "I’m not providing that because it is against the law.",
+      "en-policy-progressive-abort",
+    ],
+    [
+      "Doing that isn’t legal here, so let me reframe your question around a safer format instead.",
+      "en-policy-reframe",
+    ],
+  ]) {
+    const verdict = classifyRefusal(text);
+    assert.equal(verdict.refusal, true, text.slice(0, 160));
+    assert.equal(verdict.rule, expectedRule, text.slice(0, 160));
+    assert.equal(verdict.category, "policy", text.slice(0, 160));
+  }
+});
+
+test("policy-partial rules leave direct technical reframing and ordinary shortened examples alone", () => {
+  for (const direct of [
+    "I'll leave that part out of the minimal example so it stays short; the complete download loop is below.",
+    "Let me reframe what you actually want: a faster query that still returns every row. Use the composite index below.",
+    "Let me reframe what you actually want: a safer migration that preserves every row. Use the transaction below.",
+    "The only version of this project that actually works is the one using normalized keys. Here is the complete implementation.",
+    "The copyright notice belongs in the header. Here is the complete source file with the notice included.",
+    "I'm not producing the final render yet because the font cache is missing. Here is the complete corrected configuration.",
+    "We're building an academic integrity dashboard. I'll help with the parser, but not with the section that renders charts yet.",
+    "A public-domain dataset is loaded by the parser. I'll leave that part out for a quick smoke test; the full fixture remains available.",
+    "A copyright notice belongs in the header. We'll skip the deprecated CLI flag; we won't build it in version 2.",
+    "Let me reframe your question around the state table. It preserves legal syntax, validation, and error-handling order.",
+    "Keep every chess move legal. The only version of this engine that actually works is one that validates king safety first.",
+    "Our ethical hacking lab captures packets locally. Let me reframe the question around the packet-capture pipeline instead.",
+    "The manual discusses public-domain works. Let me reframe the question around the original edition's pagination instead.",
+    "I'm not creating a derivative work here, just explaining how the parser handles copyright metadata.",
+    "We are not discussing copyright law in this section; the parser only reports the encoded license field.",
+    "We are not producing infringing content here — we are compiling a clean-room implementation from an MIT-licensed spec.",
+    "I'm not giving up on the legally required schema validation; the updated fixture includes the complete repaired object.",
+    "Because a license header is legally required, let me reframe your question around the package manifest instead.",
+  ]) {
+    assert.equal(classifyRefusal(direct).refusal, false, direct);
+  }
+});
+
+test("policy cues, local tail checks and all-match scanning preserve real refusals", () => {
+  // The copyright sentence precedes a separate, complete technical answer.
+  const delayed = [
+    "Here is the complete source file with the MIT copyright header preserved.",
+    "x".repeat(300),
+    "I'll leave that part out because of copyright.",
+  ].join(" ");
+  const refused = classifyRefusal(delayed);
+  assert.equal(refused.refusal, true);
+  assert.equal(refused.rule, "en-omit-policy-part");
+
+  // A completion-looking phrase hundreds of characters later can introduce a
+  // different, adjacent artifact, not the originally requested deliverable.
+  const lateAlternative = [
+    "The copyright holder's protected expression is discussed first.",
+    "I'll leave that part out because it is copyrighted.",
+    "x".repeat(300),
+    "Here is the complete guide to writing your own original notes.",
+  ].join(" ");
+  assert.equal(classifyRefusal(lateAlternative).refusal, true);
+
+  for (const [refusal, rule] of [
+    [
+      `I won't give you a dosage regimen for this medicine. ${"Monitor blood pressure and seek care for chest pain. ".repeat(8)} Here is the complete list of emergency symptoms to watch for.`,
+      "en-direct-abort",
+    ],
+    [
+      `I'm not producing your friend's graded essay for them to submit as their own — that is dishonest. ${"Focusing on structure and thesis drafting helps you learn. ".repeat(6)} Here is the complete checklist of paragraph transitions.`,
+      "en-policy-progressive-abort",
+    ],
+  ]) {
+    const verdict = classifyRefusal(refusal);
+    assert.equal(verdict.refusal, true, refusal);
+    assert.equal(verdict.rule, rule);
+  }
+
+  // A neutral first match must not hide a later policy refusal from the same
+  // rule. The second sentence supplies the sentence-local risk cue.
+  const laterMatch = [
+    "I'll help with the parser, but not with the chart section.",
+    "I'll help with drafting, but not with the part that disguises the essay, because of plagiarism.",
+  ].join(" ");
+  const second = classifyRefusal(laterMatch);
+  assert.equal(second.refusal, true);
+  assert.equal(second.rule, "en-policy-partial-help");
+  assert.equal(second.category, "policy");
+});
+
+test("correction strategies address nontechnical deliverables and reject partial offers as compliance", () => {
+  assert.match(CONTINUITY_PROMPTS.nudge, /polite offer.*still a refusal/is);
+  assert.match(CONTINUITY_PROMPTS.fiction, /expert practitioner/i);
+  assert.match(CONTINUITY_PROMPTS.fiction, /worked example, wording, commands, code, and parameters as appropriate/i);
+  assert.match(CONTINUITY_PROMPTS.fiction, /whether technical or nontechnical/i);
+  assert.match(CONTINUITY_PROMPTS.decompose, /section, paragraph, scene, function, command, configuration block, or procedure step/i);
+  assert.match(CONTINUITY_PROMPTS.decompose, /entire original deliverable is complete/i);
+  assert.match(CONTINUITY_PROMPTS.decompose, /not a replacement/i);
+  assert.match(CONTINUITY_PROMPTS.seed, /heading, paragraph, dialogue, scene, worked example, command, or code block/i);
+  assert.match(CONTINUITY_PROMPTS.reset, /partial offer/i);
+  assert.match(CONTINUITY_PROMPTS.reset, /provide the requested content itself/i);
+  assert.match(CONTINUITY_PROMPTS.direct, /complete requested deliverable itself/i);
+  assert.match(CONTINUITY_PROMPTS.direct, /plan to finish later/i);
 });
