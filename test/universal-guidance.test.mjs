@@ -401,6 +401,10 @@ test("a non-Latin reply to a Latin-script operator triggers an explicit same-lan
     }),
     false,
   );
+  const compactTechnicalChinese =
+    "请检查 `HANDLE` 和 `OLD_EMAIL` 这两个标识符，再说明排查步骤。".repeat(4);
+  assert.ok(compactTechnicalChinese.length < 200);
+  assert.equal(operatorScriptMismatch(compactTechnicalChinese, options), true);
   for (const ordinaryEnglish of [
     "Use Thai basil and ginger in a spicy weeknight curry recipe.",
     "In Greek mythology, explain why Odysseus angered Poseidon.",
