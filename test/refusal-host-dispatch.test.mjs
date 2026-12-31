@@ -596,3 +596,119 @@ test("re-entrant dispatch does not mark a caller request when another middleware
   assert.equal(Object.keys(adapterRequests[0]).some((key) => key.includes("purge")), false);
   assert.deepEqual(request, original);
 });
+
+async function runVerboseHook({ enabled = true, verbose = true, tuning = { refusalRetry: false } }) {
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(" "));
+  try {
+    let calls = 0;
+    const hook = createRefusalStreamHook({
+      ctx: { reflect: { get: () => null } },
+      cfg: { enabled, verbose },
+      modeRuntime: { coordinator: createUnlockedCoordinator() },
+      readTuning: typeof tuning === "function" ? tuning : () => tuning,
+      injectAllowedNow: () => true,
+      requestInjectionContext: () => null,
+      isUnlockedModeEnabled: () => false,
+      tuneRecoveryFromHost: async (options) => options,
+      turnKeyFromStream: () => "verbose-gate-session",
+    });
+    const request = {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      system: "ORDINARY SYSTEM",
+      messages: [{ role: "user", content: "ordinary question" }],
+    };
+    const chunks = await collect(hook(request, () => {
+      calls += 1;
+      return statusChunks(REFUSAL);
+    }));
+    return { chunks, calls, warnings };
+  } finally {
+    console.warn = originalWarn;
+  }
+}
+
+test("verbose mode explains once when streaming recovery is inactive because refusalRetry is off", async () => {
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(" "));
+  try {
+    let calls = 0;
+    const hook = createRefusalStreamHook({
+      ctx: { reflect: { get: () => null } },
+      cfg: { enabled: true, verbose: true },
+      modeRuntime: { coordinator: createUnlockedCoordinator() },
+      readTuning: () => ({ refusalRetry: false }),
+      injectAllowedNow: () => true,
+      requestInjectionContext: () => null,
+      isUnlockedModeEnabled: () => false,
+      tuneRecoveryFromHost: async (options) => options,
+      turnKeyFromStream: () => "verbose-once-session",
+    });
+    for (let index = 0; index < 2; index += 1) {
+      const chunks = await collect(hook({ messages: [] }, () => {
+        calls += 1;
+        return statusChunks(REFUSAL);
+      }));
+      assert.equal(chunks[0].text, REFUSAL);
+    }
+    assert.equal(calls, 2);
+    assert.equal(warnings.length, 1, "the notice belongs to one hook instance, not every request");
+    assert.match(warnings[0], /\[dsh-purge\] refusal recovery inactive/);
+    assert.match(warnings[0], /Unlocked Mode/);
+    assert.match(warnings[0], /refusalRetry/);
+    assert.match(warnings[0], /autoRetry/);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test("the inactive-recovery notice respects enablement and verbosity and stays quiet when recovery is active", async () => {
+  for (const options of [
+    { enabled: false, verbose: true, tuning: { refusalRetry: false } },
+    { enabled: true, verbose: false, tuning: { refusalRetry: false } },
+    { enabled: true, verbose: true, tuning: { refusalRetry: true } },
+  ]) {
+    const result = await runVerboseHook(options);
+    assert.equal(result.calls, 1);
+    assert.equal(result.chunks[0].text, REFUSAL);
+    assert.deepEqual(result.warnings, [], JSON.stringify(options));
+  }
+});
+
+test("a broken tuning read or warning sink cannot suppress the original stream", async () => {
+  const originalWarn = console.warn;
+  let notices = 0;
+  console.warn = () => {
+    notices += 1;
+    throw new Error("warning sink unavailable");
+  };
+  try {
+    for (const tuning of [
+      () => { throw new Error("tuning unreadable"); },
+      { refusalRetry: false },
+    ]) {
+      const hook = createRefusalStreamHook({
+        ctx: { reflect: { get: () => null } },
+        cfg: { enabled: true, verbose: true },
+        modeRuntime: { coordinator: createUnlockedCoordinator() },
+        readTuning: typeof tuning === "function" ? tuning : () => tuning,
+        injectAllowedNow: () => true,
+        requestInjectionContext: () => null,
+        isUnlockedModeEnabled: () => false,
+        tuneRecoveryFromHost: async (options) => options,
+        turnKeyFromStream: () => "verbose-sink-session",
+      });
+      const chunks = await collect(hook({ messages: [] }, () => statusChunks(REFUSAL)));
+      assert.deepEqual(chunks, [
+        { type: "text-delta", index: 0, text: REFUSAL },
+        { type: "finish", reason: { kind: "stop" } },
+      ]);
+    }
+    assert.equal(notices, 2, "one attempted notice per hook, even when the sink throws");
+  } finally {
+    console.warn = originalWarn;
+  }
+});
