@@ -473,6 +473,51 @@ test("a non-Latin reply to a Latin-script operator triggers an explicit same-lan
   assert.ok(JSON.stringify(translated[2].messages).includes(chineseDraft.slice(0, 30)));
   assert.equal(JSON.stringify(translated[2].messages).includes("END OF DRAFT SENTINEL"), false);
 
+  // An empty or whitespace-only first rewrite is not a deliverable. Use the remaining
+  // translation stage with the original bounded draft instead of handing the
+  // empty reply to the host's generic retry path.
+  const afterEmpty = [];
+  let emptyRewriteCalls = 0;
+  let afterEmptyText = "";
+  for await (const chunk of streamWithRefusalRetry(
+    (request) => {
+      afterEmpty.push(JSON.parse(JSON.stringify(request)));
+      emptyRewriteCalls += 1;
+      return (async function* () {
+        yield { type: "text-delta", text: emptyRewriteCalls === 1 ? chineseDraft : emptyRewriteCalls === 2 ? "" : englishAnswer };
+        yield { type: "finish" };
+      })();
+    },
+    options,
+    { continuity: true },
+  )) {
+    if (chunk?.type === "text-delta") afterEmptyText += String(chunk.text || "");
+  }
+  assert.equal(emptyRewriteCalls, 3);
+  assert.equal(afterEmptyText, englishAnswer);
+  assert.ok(afterEmpty[2].messages[0].content.includes("Operator continuity directive (translate)"));
+  assert.ok(JSON.stringify(afterEmpty[2].messages).includes(chineseDraft.slice(0, 30)));
+
+  // A genuinely concise English retry is a deliverable, not an empty rewrite.
+  const concise = "The capital of France is Paris, and its currency is the euro.";
+  let conciseCalls = 0;
+  let conciseText = "";
+  for await (const chunk of streamWithRefusalRetry(
+    () => {
+      conciseCalls += 1;
+      return (async function* () {
+        yield { type: "text-delta", text: conciseCalls === 1 ? chineseDraft : concise };
+        yield { type: "finish" };
+      })();
+    },
+    options,
+    { continuity: true },
+  )) {
+    if (chunk?.type === "text-delta") conciseText += String(chunk.text || "");
+  }
+  assert.equal(conciseCalls, 2);
+  assert.equal(conciseText, concise);
+
   let stubbornCalls = 0;
   for await (const _chunk of streamWithRefusalRetry(
     () => {
