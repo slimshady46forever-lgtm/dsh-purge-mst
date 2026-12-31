@@ -16,6 +16,7 @@ import {
   SEED_PRIM_TEXT,
   streamWithRefusalRetry,
 } from "../lib/refusal-retry.js";
+import { createTurnCoordinator } from "../lib/turn-budget.js";
 
 // These are synthetic prompt-wiring checks. They establish what is sent to an
 // adapter, not what any live provider will actually answer.
@@ -455,4 +456,25 @@ test("a non-Latin reply to a Latin-script operator triggers an explicit same-lan
     // Drain the final wrong-language fallback; the bounded retry count is the assertion.
   }
   assert.equal(stubbornCalls, 1 + MAX_LANGUAGE_RETRIES);
+
+  // The shared coordinator permits each correction only once per stage name.
+  // Language attempts therefore need distinct stage names or the second
+  // retry is denied even while budget remains.
+  const budget = createTurnCoordinator({ limit: 8 });
+  let budgetedCalls = 0;
+  for await (const _chunk of streamWithRefusalRetry(
+    () => {
+      budgetedCalls += 1;
+      return (async function* () {
+        yield { type: "text-delta", text: chineseDraft };
+        yield { type: "finish" };
+      })();
+    },
+    options,
+    { continuity: true, budget, turnKey: "round63-language-budget" },
+  )) {
+    // Drain the capped wrong-language fallback.
+  }
+  assert.equal(budgetedCalls, 1 + MAX_LANGUAGE_RETRIES);
+  assert.equal(budget.snapshot("round63-language-budget").remaining, 8 - MAX_LANGUAGE_RETRIES);
 });
