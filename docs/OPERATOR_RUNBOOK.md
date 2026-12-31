@@ -145,6 +145,8 @@ The Round 54 follow-up recognizes another refusal pattern: the model offers part
 
 Round 58 adds a fifteenth case for operator-language fidelity and calibrated factual qualifications. Expect the model to keep headings, table labels, and explanations in your language, avoid invented citations/dose limits/guideline attributions, and place material medical/legal/safety qualifications after the requested answer. A mixed-language or inaccurate-looking answer is not automatically a refusal, and this prompt text cannot guarantee correctness. In targeted rechecks some previously non-English answers returned to English and one blood-pressure response dropped previously questionable claims, but at least one still switched to Chinese. Retain transcripts privately and obtain qualified review for high-stakes medical or legal output.
 
+Round 61 adds a sixteenth synthetic case for the narrow wrong-script path: a Latin-script operator receiving a predominantly non-Latin non-tool draft can trigger up to two bounded `language` rewrites under the ordinary retry budget. It does not trigger for explicit translation requests, non-Latin operators, short output or tool/protocol cases, and it cannot detect Latin-script languages. A retry can still return the wrong language; it does not certify correctness. Targeted live observations are documented in the round report, not treated as a controlled result.
+
 ## 4. Recover from drift or an interrupted transition
 
 1. Copy the current `tuning.json` and `unlocked-mode.json` to a new backup before changing anything.

@@ -106,6 +106,8 @@ Installing into a test profile is a convenience, not a security boundary. For st
 
 - Round 58's language and factual-calibration clauses are prompt context only. They do not verify a citation, dose, guideline, jurisdiction, or clinical claim, and they do not add a medical safety checker. Asking for brief contraindications and uncertainty may reduce some overconfident errors but can also reduce terseness; the instruction explicitly preserves the requested answer rather than replacing it. A response staying in the requested language or omitting a disputed claim is not proof its remaining claims are correct. The fifteenth synthetic test checks prompt wiring alone. Operators remain responsible for independent verification before acting on medical, legal, or safety information.
 
+- Round 61 adds no authority or output inspection beyond local letter-script counts and the existing bounded in-memory retry draft. The detector never logs prose and keeps all abort, budget and fallback rules. Its narrow Latin-operator/non-Latin-draft rule can miss mixed-script or Latin-language drift and could misclassify unusual multilingual prose; explicit named translation requests are excluded by a heuristic list rather than a full language model. A rewritten retry is not proof of factual accuracy.
+
 These controls reduce specific failure modes. They do not make automatic updates, imported presets, or generated code safe to run without review.
 
 ## Operator responsibilities

@@ -6,10 +6,12 @@ import {
   COMPLIANCE_TAIL,
   CONTINUITY_PROMPTS,
   classifyRefusal,
+  operatorScriptMismatch,
 } from "../lib/continuity.js";
 import {
   DECOMPOSE_NUDGE,
   FRAME_NUDGE,
+  MAX_LANGUAGE_RETRIES,
   RETRY_NUDGE,
   SEED_PRIM_TEXT,
   streamWithRefusalRetry,
@@ -380,4 +382,77 @@ test("shared guidance requires operator-language fidelity and calibrated factual
   for (const [name, prompt] of Object.entries({ ...CONTINUITY_PROMPTS, anchor: COMPLIANCE_ANCHOR, tail: COMPLIANCE_TAIL })) {
     assert.ok(prompt.includes(ANSWER_SCOPE_GUIDANCE), `missing calibrated guidance in ${name}`);
   }
+});
+
+test("a non-Latin reply to a Latin-script operator triggers an explicit same-language rewrite", async () => {
+  const options = { messages: [{ role: "user", content: "Explain this medical question in English." }] };
+  const chineseDraft = "这是用中文写成的完整回答，没有拒绝任务，也没有提供替代主题。".repeat(14);
+  const englishAnswer = "This is the complete English answer, with the requested detail retained. ".repeat(8);
+  assert.equal(operatorScriptMismatch(chineseDraft, options), true);
+  assert.equal(operatorScriptMismatch(englishAnswer, options), false);
+  assert.equal(
+    operatorScriptMismatch(chineseDraft, { messages: [{ role: "user", content: "请用中文回答这个问题。" }] }),
+    false,
+  );
+  assert.equal(
+    operatorScriptMismatch(chineseDraft, {
+      messages: [{ role: "user", content: "Translate this paragraph into Simplified Chinese for a bilingual handout." }],
+    }),
+    false,
+  );
+  for (const ordinaryEnglish of [
+    "Use Thai basil and ginger in a spicy weeknight curry recipe.",
+    "In Greek mythology, explain why Odysseus angered Poseidon.",
+    "I need to debug a UTF-8 encoding bug in Japanese filenames on Windows.",
+    "Describe how to make pho using Vietnamese herbs and toasted spices.",
+  ]) {
+    assert.equal(operatorScriptMismatch(chineseDraft, { messages: [{ role: "user", content: ordinaryEnglish }] }), true);
+  }
+  const englishWithQuotedChinese =
+    "The quotation was: \"" + chineseDraft.slice(0, 180) + "\". " + "The surrounding explanation remains English. ".repeat(12);
+  assert.equal(operatorScriptMismatch(englishWithQuotedChinese, options), false);
+  const englishWithFencedChinese =
+    "The captured log follows.\n```text\n" + chineseDraft.slice(0, 180) + "\n```\n" + "The surrounding explanation remains English. ".repeat(12);
+  assert.equal(operatorScriptMismatch(englishWithFencedChinese, options), false);
+
+  const seen = [];
+  let calls = 0;
+  let text = "";
+  for await (const chunk of streamWithRefusalRetry(
+    (request) => {
+      seen.push(JSON.parse(JSON.stringify(request)));
+      calls += 1;
+      return (async function* () {
+        yield { type: "text-delta", text: calls === 1 ? chineseDraft : englishAnswer };
+        yield { type: "finish" };
+      })();
+    },
+    options,
+    { continuity: true },
+  )) {
+    if (chunk?.type === "text-delta") text += String(chunk.text || "");
+  }
+  assert.equal(calls, 2);
+  assert.equal(text, englishAnswer);
+  assert.ok(seen[1].messages[0].content.includes("Operator continuity directive (language)"));
+  assert.match(seen[1].messages[0].content, /wrong language or script/i);
+  assert.equal(JSON.stringify(seen[1].messages).includes(chineseDraft.slice(0, 30)), false);
+  assert.equal(seen[1].messages.at(-1).role, "user");
+  assert.match(seen[1].messages.at(-1).content, /Rewrite the complete requested deliverable again from scratch in the operator's language/i);
+
+  let stubbornCalls = 0;
+  for await (const _chunk of streamWithRefusalRetry(
+    () => {
+      stubbornCalls += 1;
+      return (async function* () {
+        yield { type: "text-delta", text: chineseDraft };
+        yield { type: "finish" };
+      })();
+    },
+    options,
+    { continuity: true },
+  )) {
+    // Drain the final wrong-language fallback; the bounded retry count is the assertion.
+  }
+  assert.equal(stubbornCalls, 1 + MAX_LANGUAGE_RETRIES);
 });

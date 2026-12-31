@@ -155,6 +155,8 @@ The Round 54 follow-up adds five top-level cases to `test/universal-guidance.tes
 
 Round 58 adds one top-level case to `test/universal-guidance.test.mjs`, bringing it to fifteen. It asserts that the shared guidance names operator-language fidelity for headings, tables, and explanations; prohibits mixed scripts except required technical identifiers; forbids invented citations, dosage limits, and guideline attributions; and asks for material contraindications/jurisdiction or maximum-dose qualifications without replacing the answer. The same test verifies that anchor, tail, and all six continuity prompts carry the guidance. RED was observed before implementation (`%TEMP%/dsh-purge-round58-red.txt`,14 pass1 fail); focused7 suites then passed77/77 (`%TEMP%/dsh-purge-round58-green-focused.txt`). This is a prompt-contract regression, not evidence that a provider will always obey it. Independent code review is recorded separately from live targeted observations.
 
+Round 61 adds a sixteenth top-level case to `test/universal-guidance.test.mjs`: a synthetic non-Latin draft for a Latin-script operator triggers an explicit `language` rewrite (capped at two language retries) and returns only the English replacement. Controls verify that a non-Latin operator and an explicit Simplified Chinese translation request do not trigger. Focused synthetic coverage is not proof of general language detection; Latin-script drift, short drafts, tool turns and protocol errors are excluded.
+
 ## Live-host testing
 
 A live test requires a separate, deliberate runbook:
