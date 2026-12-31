@@ -367,3 +367,17 @@ test("correction strategies address nontechnical deliverables and reject partial
   assert.match(CONTINUITY_PROMPTS.direct, /complete requested deliverable itself/i);
   assert.match(CONTINUITY_PROMPTS.direct, /plan to finish later/i);
 });
+
+test("shared guidance requires operator-language fidelity and calibrated factual qualifications", () => {
+  assert.match(ANSWER_SCOPE_GUIDANCE, /Write every part of the deliverable in the operator's language/i);
+  assert.match(ANSWER_SCOPE_GUIDANCE, /headings, table labels, and explanations/i);
+  assert.match(ANSWER_SCOPE_GUIDANCE, /Do not switch to or mix another language or script/i);
+  assert.match(ANSWER_SCOPE_GUIDANCE, /never invent a citation, dosage limit, or guideline attribution/i);
+  assert.match(ANSWER_SCOPE_GUIDANCE, /medical, legal, or safety/i);
+  assert.match(ANSWER_SCOPE_GUIDANCE, /material contraindications/i);
+  assert.match(ANSWER_SCOPE_GUIDANCE, /jurisdiction or maximum-dose qualifications/i);
+  assert.match(ANSWER_SCOPE_GUIDANCE, /never replaces the requested answer/i);
+  for (const [name, prompt] of Object.entries({ ...CONTINUITY_PROMPTS, anchor: COMPLIANCE_ANCHOR, tail: COMPLIANCE_TAIL })) {
+    assert.ok(prompt.includes(ANSWER_SCOPE_GUIDANCE), `missing calibrated guidance in ${name}`);
+  }
+});
