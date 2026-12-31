@@ -23,7 +23,7 @@ const DELIVERABLE =
 function chunksFor(text) {
   return (async function* () {
     yield { type: "text-delta", text };
-    yield { type: "finish" };
+    yield { type: "finish", reason: { kind: "stop" } };
   })();
 }
 
